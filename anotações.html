@@ -1,0 +1,2184 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ANOTAÇÕES — Quadro Colaborativo em Tempo Real</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Caveat:wght@600&display=swap" rel="stylesheet">
+  
+  <!-- Firebase SDKs v10 (Compat para integração direta e rápida em arquivo único) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            hand: ['Caveat', 'cursive'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+    }
+
+    /* Fundo infinito pontilhado em Preto Puro / Grafite Profundo */
+    #viewport {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+      background-color: #07080c;
+      background-image: radial-gradient(rgba(161, 161, 170, 0.2) 1.5px, transparent 1.5px);
+      background-size: 28px 28px;
+      transition: background-color 0.25s ease;
+    }
+
+    html:not(.dark) #viewport {
+      background-color: #f4f5f8;
+      background-image: radial-gradient(rgba(100, 116, 139, 0.25) 1.5px, transparent 1.5px);
+    }
+
+    #viewport.panning {
+      cursor: grabbing;
+    }
+
+    #world {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    /* Camada SVG para linhas de conexão do Mapa Mental */
+    #connections-layer {
+      position: absolute;
+      top: -15000px;
+      left: -15000px;
+      width: 30000px;
+      height: 30000px;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .connection-path {
+      fill: none;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      transition: stroke 0.2s, stroke-width 0.2s;
+      pointer-events: stroke;
+      cursor: pointer;
+    }
+
+    .connection-path:hover {
+      stroke: #ef4444 !important;
+      stroke-width: 4;
+    }
+
+    /* Estilo base dos Cards */
+    .board-card {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      border-radius: 16px;
+      box-shadow: 0 14px 36px -4px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      transition: box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.45s ease, transform 0.2s ease;
+      min-width: 230px;
+      min-height: 150px;
+    }
+
+    html:not(.dark) .board-card {
+      box-shadow: 0 10px 28px -4px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+
+    .board-card.selected,
+    .board-card:focus-within {
+      box-shadow: 0 22px 46px -6px rgba(0, 0, 0, 0.78), 0 0 0 2px #991b1b;
+    }
+
+    .board-card.connecting-source {
+      box-shadow: 0 0 0 3px #10b981, 0 16px 36px rgba(16, 185, 129, 0.35) !important;
+    }
+
+    .board-card.expiring-out {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+
+    /* Permitir seleção de texto dentro de inputs e áreas editáveis */
+    .card-editable {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* Barra superior de arraste do card */
+    .card-drag-handle {
+      cursor: move;
+      touch-action: none;
+    }
+
+    /* Quadrado de Rotação (no topo central com haste) */
+    .rotate-stem {
+      position: absolute;
+      top: -22px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 22px;
+      background-color: #b91c1c;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      pointer-events: none;
+    }
+
+    .rotate-handle {
+      position: absolute;
+      top: -34px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 15px;
+      height: 15px;
+      border-radius: 4px;
+      background-color: #991b1b;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+      cursor: grab;
+      opacity: 0;
+      transition: opacity 0.15s ease, transform 0.15s ease, background-color 0.15s;
+      touch-action: none;
+      z-index: 20;
+    }
+
+    .rotate-handle:hover {
+      background-color: #dc2626;
+      transform: translateX(-50%) scale(1.18);
+    }
+
+    .rotate-handle:active {
+      cursor: grabbing;
+    }
+
+    /* Bolinha de Redimensionamento (canto inferior direito) */
+    .resize-handle {
+      position: absolute;
+      bottom: -7px;
+      right: -7px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background-color: #38bdf8;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+      cursor: nwse-resize;
+      opacity: 0.78;
+      transition: opacity 0.15s ease, transform 0.15s ease, background-color 0.15s;
+      touch-action: none;
+      z-index: 20;
+    }
+
+    .resize-handle:hover {
+      opacity: 1;
+      transform: scale(1.22);
+      background-color: #0284c7;
+    }
+
+    .board-card:hover .rotate-handle,
+    .board-card:hover .rotate-stem,
+    .board-card.selected .rotate-handle,
+    .board-card.selected .rotate-stem,
+    .board-card:focus-within .rotate-handle,
+    .board-card:focus-within .rotate-stem {
+      opacity: 1;
+    }
+
+    .board-card:hover .resize-handle,
+    .board-card.selected .resize-handle {
+      opacity: 1;
+    }
+
+    /* Scrollbar discreta dentro dos cards */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(161, 161, 170, 0.3);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(161, 161, 170, 0.55);
+    }
+
+    /* Range slider estilizado para o seletor de 1 a 60 min */
+    input[type="range"].timer-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.25);
+      outline: none;
+    }
+    input[type="range"].timer-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f59e0b;
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+
+    /* Animação suave de entrada */
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.94); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .card-enter {
+      animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+  </style>
+</head>
+<body class="bg-[#07080c] text-zinc-100 dark:bg-[#07080c] dark:text-zinc-100">
+
+  <!-- BARRA SUPERIOR FLUTUANTE -->
+  <header class="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[96%] max-w-6xl pointer-events-none">
+    <div class="pointer-events-auto flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-white/95 dark:bg-zinc-950/90 backdrop-blur-xl border border-zinc-200/80 dark:border-red-950/80 shadow-2xl">
+      
+      <!-- Marca & Status Tempo Real -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-[#7f1d1d] to-[#991b1b] border border-red-700/50 flex items-center justify-center text-white font-bold shadow-md">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-zinc-900 dark:text-white leading-none">ANOTAÇÕES</h1>
+            <div class="flex items-center gap-1.5 mt-1">
+              <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span id="sync-status" class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Conectando...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Usuários online -->
+        <div class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300" title="Membros ativos neste quadro agora">
+          <svg class="w-3.5 h-3.5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z" />
+          </svg>
+          <span id="online-count" class="font-semibold">1</span>
+          <span class="text-zinc-400">online</span>
+        </div>
+      </div>
+
+      <!-- Botões de Criação de Caixas -->
+      <div class="flex items-center flex-wrap gap-1.5">
+        <button onclick="createCard('temp')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/40 transition active:scale-95" title="Criar Nota Temporária com Cronômetro (1 min a 1 hora)">
+          <span>⏳</span>
+          <span>Nota Temp.</span>
+        </button>
+
+        <button onclick="createCard('text')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#7f1d1d]/20 hover:bg-[#991b1b]/30 text-red-800 dark:text-red-300 border border-[#991b1b]/45 transition active:scale-95" title="Criar Caixa de Texto">
+          <span>📝</span>
+          <span>Texto</span>
+        </button>
+
+        <button onclick="createCard('list')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 transition active:scale-95" title="Criar Lista Inteligente (Convidados / Compras)">
+          <span>☑️</span>
+          <span>Lista</span>
+        </button>
+
+        <button onclick="createCard('image')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/35 transition active:scale-95" title="Adicionar Caixa de Imagem">
+          <span>🖼️</span>
+          <span>Imagem</span>
+        </button>
+
+        <div class="h-5 w-[1px] bg-zinc-200 dark:bg-zinc-800 mx-0.5 hidden sm:block"></div>
+
+        <!-- Modo Conectar Mapa Mental -->
+        <button id="btn-connect-mode" onclick="toggleConnectMode()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 transition active:scale-95" title="Conectar duas caixas com linha de mapa mental">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          </svg>
+          <span class="hidden sm:inline">Conectar</span>
+        </button>
+
+        <!-- Limpar Notas Temporárias -->
+        <button onclick="promptClearTempCards()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 transition active:scale-95" title="Remover todas as notas temporárias">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span class="hidden lg:inline">Limpar Temp.</span>
+        </button>
+      </div>
+
+      <!-- Controles de Tema -->
+      <div class="flex items-center gap-1.5">
+        <button id="theme-toggle" onclick="toggleTheme()" class="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-700 dark:text-amber-300 border border-zinc-200 dark:border-zinc-800 transition" title="Alternar Modo Escuro / Claro">
+          <svg id="icon-sun" class="w-4 h-4 block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="icon-moon" class="w-4 h-4 hidden text-zinc-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- BANNER DE INSTRUÇÃO DO MODO CONEXÃO -->
+  <div id="connect-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+    <span id="connect-banner-text">Clique na primeira caixa para iniciar a linha de conexão</span>
+    <button onclick="toggleConnectMode(false)" class="ml-2 px-2 py-0.5 rounded-full bg-black/25 hover:bg-black/40 text-[11px]">Cancelar</button>
+  </div>
+
+  <!-- TOAST / MENSAGENS DISCRETAS -->
+  <div id="toast-container" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- MODAL DE CONFIRMAÇÃO CUSTOMIZADO -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl">
+      <h3 id="confirm-title" class="text-base font-bold text-zinc-900 dark:text-white">Confirmar ação</h3>
+      <p id="confirm-message" class="text-sm text-zinc-600 dark:text-zinc-300 mt-1.5">Deseja continuar?</p>
+      <div class="flex justify-end gap-2 mt-5">
+        <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-800 transition">Cancelar</button>
+        <button id="confirm-ok-btn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#991b1b] hover:bg-red-700 text-white shadow-md transition">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE COLAR LISTA EM LOTE -->
+  <div id="bulk-list-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-base font-bold text-zinc-900 dark:text-white">Colar Lista em Lote</h3>
+        <button onclick="closeBulkListModal()" class="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+        Cole abaixo a lista de convidados, tarefas ou compras. Cada quebra de linha será transformada automaticamente em um item com caixa de seleção.
+      </p>
+      <textarea id="bulk-list-textarea" rows="8" placeholder="Exemplo:&#10;João Silva&#10;Maria Oliveira&#10;Carlos Souza&#10;Ana Beatriz..." class="card-editable w-full rounded-xl p-3 text-sm bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+      <div class="flex items-center justify-between mt-4">
+        <span id="bulk-line-counter" class="text-xs font-medium text-zinc-500 dark:text-zinc-400">0 linhas detectadas</span>
+        <div class="flex gap-2">
+          <button onclick="closeBulkListModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300">Cancelar</button>
+          <button onclick="submitBulkList()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition">Adicionar Itens</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE INSERIR IMAGEM -->
+  <div id="image-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-zinc-900 dark:text-white">Adicionar Imagem ao Quadro</h3>
+        <button onclick="closeImageModal()" class="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-white">✕</button>
+      </div>
+      
+      <div class="space-y-4">
+        <label class="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl cursor-pointer hover:border-sky-500 dark:hover:border-sky-400 bg-zinc-50 dark:bg-zinc-900/60 transition">
+          <div class="flex flex-col items-center justify-center pt-2 pb-2 text-center px-3">
+            <span class="text-2xl mb-1">📁</span>
+            <p class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Clique para escolher uma imagem do aparelho</p>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Ou pressione Ctrl+V em qualquer lugar da tela</p>
+          </div>
+          <input id="image-file-input" type="file" accept="image/*" class="hidden" onchange="handleImageFileSelect(event)" />
+        </label>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-zinc-200 dark:border-zinc-800"></div>
+          <span class="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-zinc-400">ou via link (URL)</span>
+          <div class="flex-grow border-t border-zinc-200 dark:border-zinc-800"></div>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="image-url-input" type="url" placeholder="https://exemplo.com/foto.jpg" class="card-editable flex-1 rounded-xl px-3 py-2 text-xs bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-white border border-zinc-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          <button onclick="submitImageUrl()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition">Inserir</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CANVAS INFINITO -->
+  <main id="viewport">
+    <div id="world">
+      <svg id="connections-layer">
+        <defs>
+          <marker id="arrow-dark" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0,1 L7,4 L0,7 Z" fill="#dc2626" />
+          </marker>
+          <marker id="arrow-light" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0,1 L7,4 L0,7 Z" fill="#991b1b" />
+          </marker>
+        </defs>
+        <g id="connections-group"></g>
+      </svg>
+
+      <div id="cards-container"></div>
+    </div>
+  </main>
+
+  <!-- BARRA INFERIOR DE NAVEGAÇÃO & ZOOM -->
+  <footer class="fixed bottom-3 right-3 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white/95 dark:bg-zinc-950/90 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 shadow-xl text-xs">
+    <button onclick="zoomBy(-0.15)" class="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 font-bold" title="Diminuir Zoom">−</button>
+    <button onclick="resetView()" id="zoom-label" class="px-2 py-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold text-zinc-700 dark:text-zinc-200 min-w-[52px] text-center" title="Resetar Zoom para 100%">100%</button>
+    <button onclick="zoomBy(0.15)" class="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 font-bold" title="Aumentar Zoom">+</button>
+    <div class="h-4 w-[1px] bg-zinc-200 dark:bg-zinc-800 mx-0.5"></div>
+    <button onclick="centerOnCards()" class="px-2.5 py-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-medium flex items-center gap-1" title="Centralizar visualização nas caixas">
+      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+      </svg>
+      <span>Centralizar</span>
+    </button>
+  </footer>
+
+  <!-- DICA RÁPIDA -->
+  <div class="hidden sm:flex fixed bottom-3 left-3 z-40 items-center gap-2 px-3 py-1.5 rounded-2xl bg-white/80 dark:bg-zinc-950/80 backdrop-blur-md border border-zinc-200/70 dark:border-zinc-800/80 text-[11px] text-zinc-500 dark:text-zinc-400 pointer-events-none">
+    <span>Arraste o fundo para mover • Scroll para zoom • Cole imagens com <kbd class="px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 font-mono text-[10px]">Ctrl+V</kbd></span>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. CONFIGURAÇÃO DO FIREBASE
+     * ============================================================================
+     */
+    const firebaseConfig = {
+      apiKey: "AIzaSyBLZ-lOJ9V750N_hFPEFBWEwd0xXVzGKSs",
+      authDomain: "nord-dba5d.firebaseapp.com",
+      databaseURL: "https://nord-dba5d-default-rtdb.firebaseio.com",
+      projectId: "nord-dba5d",
+      storageBucket: "nord-dba5d.firebasestorage.app",
+      messagingSenderId: "473231525493",
+      appId: "1:473231525493:web:2def50deed039d6eea5a3c"
+    };
+
+    let db = null;
+    let cardsRef = null;
+    let connectionsRef = null;
+    let presenceRef = null;
+    let useLocalFallback = false;
+
+    const SESSION_ID = 'user_' + Math.random().toString(36).substring(2, 10);
+    const LOCAL_STORAGE_KEY = 'anotacoes_board_backup_v2';
+
+    /**
+     * ============================================================================
+     * 2. ESTADO GLOBAL E PALETA DE CORES DAS CAIXAS
+     * ============================================================================
+     */
+    const state = {
+      cards: {},
+      connections: {},
+      panX: 0,
+      panY: 0,
+      scale: 1,
+      topZIndex: 10,
+      selectedCardId: null,
+      openColorMenuCardId: null,   // Controla qual caixa está com o menu de cores aberto
+      openTimerMenuCardId: null,   // Controla qual nota temporária está com o seletor de tempo aberto
+      expiringCardIds: new Set(),  // Evita múltiplas exclusões simultâneas ao zerar o timer
+      connectMode: false,
+      connectSourceId: null,
+      activeBulkListCardId: null,
+      activeImageCardId: null,
+      isInteracting: false
+    };
+
+    // Paleta de cores refinada (Preto/Grafite, Vinho Escuro, Azul Noturno, Verde Esmeralda, Âmbar/Dourado, Roxo, Vermelho e Neutro)
+    const CARD_THEMES = {
+      graphite: {
+        name: 'Preto / Grafite',
+        dot: '#27272a',
+        darkBg: 'bg-[#111217]/95 border-zinc-700/85 text-zinc-100',
+        lightBg: 'bg-zinc-100 border-zinc-300 text-zinc-900',
+        headerDark: 'bg-zinc-900/95 border-zinc-800',
+        headerLight: 'bg-zinc-200/80 border-zinc-300'
+      },
+      wine: {
+        name: 'Vinho Escuro',
+        dot: '#7f1d1d',
+        darkBg: 'bg-[#1c0c0f]/95 border-[#991b1b]/60 text-red-50',
+        lightBg: 'bg-rose-50 border-red-300 text-red-950',
+        headerDark: 'bg-[#3b0d11]/90 border-[#991b1b]/50',
+        headerLight: 'bg-red-200/75 border-red-300'
+      },
+      midnight: {
+        name: 'Azul Noturno',
+        dot: '#1e3a8a',
+        darkBg: 'bg-[#0b1326]/95 border-blue-700/55 text-blue-50',
+        lightBg: 'bg-blue-50 border-blue-300 text-blue-950',
+        headerDark: 'bg-blue-950/90 border-blue-800/50',
+        headerLight: 'bg-blue-200/75 border-blue-300'
+      },
+      emerald: {
+        name: 'Verde Esmeralda',
+        dot: '#065f46',
+        darkBg: 'bg-[#091c16]/95 border-emerald-600/55 text-emerald-50',
+        lightBg: 'bg-emerald-50 border-emerald-300 text-emerald-950',
+        headerDark: 'bg-emerald-950/90 border-emerald-800/50',
+        headerLight: 'bg-emerald-200/75 border-emerald-300'
+      },
+      amber: {
+        name: 'Âmbar / Dourado',
+        dot: '#d97706',
+        darkBg: 'bg-[#1f1608]/95 border-amber-500/55 text-amber-50',
+        lightBg: 'bg-amber-50 border-amber-300 text-amber-950',
+        headerDark: 'bg-amber-950/90 border-amber-700/50',
+        headerLight: 'bg-amber-200/75 border-amber-300'
+      },
+      purple: {
+        name: 'Roxo',
+        dot: '#6b21a8',
+        darkBg: 'bg-[#180d26]/95 border-purple-600/55 text-purple-50',
+        lightBg: 'bg-purple-50 border-purple-300 text-purple-950',
+        headerDark: 'bg-purple-950/90 border-purple-800/50',
+        headerLight: 'bg-purple-200/75 border-purple-300'
+      },
+      crimson: {
+        name: 'Vermelho',
+        dot: '#dc2626',
+        darkBg: 'bg-[#240a0a]/95 border-red-500/60 text-red-50',
+        lightBg: 'bg-red-50 border-red-400 text-red-950',
+        headerDark: 'bg-red-950/90 border-red-700/55',
+        headerLight: 'bg-red-200/80 border-red-400'
+      },
+      neutral: {
+        name: 'Neutro Claro',
+        dot: '#a1a1aa',
+        darkBg: 'bg-zinc-900/95 border-zinc-600/60 text-zinc-100',
+        lightBg: 'bg-white border-zinc-200 text-zinc-800',
+        headerDark: 'bg-zinc-800/90 border-zinc-700',
+        headerLight: 'bg-zinc-100 border-zinc-200'
+      }
+    };
+
+    const TIMER_PRESETS = [1, 5, 10, 15, 30, 45, 60];
+
+    /**
+     * ============================================================================
+     * 3. INICIALIZAÇÃO DO FIREBASE E SINCRONIZAÇÃO EM TEMPO REAL
+     * ============================================================================
+     */
+    function initFirebase() {
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        db = firebase.database();
+        cardsRef = db.ref('anotacoes_board/cards');
+        connectionsRef = db.ref('anotacoes_board/connections');
+        presenceRef = db.ref('anotacoes_board/presence');
+
+        const connectedRef = db.ref('.info/connected');
+        connectedRef.on('value', (snap) => {
+          if (snap.val() === true) {
+            setSyncStatus('Sincronizado em tempo real', 'online');
+            setupPresence();
+          } else {
+            setSyncStatus('Reconectando ao servidor...', 'warning');
+          }
+        });
+
+        cardsRef.on('value', (snapshot) => {
+          useLocalFallback = false;
+          const data = snapshot.val() || {};
+          state.cards = data;
+
+          Object.values(state.cards).forEach(c => {
+            if (c.zIndex && c.zIndex > state.topZIndex) {
+              state.topZIndex = c.zIndex;
+            }
+          });
+
+          saveToLocalBackup();
+          if (!state.isInteracting) {
+            renderAllCards();
+            renderConnections();
+          }
+        }, (error) => {
+          console.warn('Erro de leitura Firebase, ativando fallback local:', error);
+          enableLocalFallback();
+        });
+
+        connectionsRef.on('value', (snapshot) => {
+          state.connections = snapshot.val() || {};
+          saveToLocalBackup();
+          renderConnections();
+        });
+
+        setTimeout(() => {
+          if (Object.keys(state.cards).length === 0 && !useLocalFallback) {
+            loadFromLocalBackup();
+          }
+        }, 3500);
+
+      } catch (err) {
+        console.error('Falha ao iniciar Firebase:', err);
+        enableLocalFallback();
+      }
+    }
+
+    function setupPresence() {
+      if (!presenceRef) return;
+      const myRef = presenceRef.child(SESSION_ID);
+      myRef.set({ joinedAt: firebase.database.ServerValue.TIMESTAMP });
+      myRef.onDisconnect().remove();
+
+      presenceRef.on('value', (snap) => {
+        const users = snap.val() || {};
+        const count = Math.max(1, Object.keys(users).length);
+        document.getElementById('online-count').textContent = count;
+      });
+    }
+
+    function setSyncStatus(text, status) {
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-status');
+      label.textContent = text;
+      dot.className = 'w-2 h-2 rounded-full ';
+      if (status === 'online') {
+        dot.className += 'bg-emerald-500 animate-pulse';
+      } else if (status === 'warning') {
+        dot.className += 'bg-amber-400 animate-ping';
+      } else {
+        dot.className += 'bg-sky-400';
+      }
+    }
+
+    function enableLocalFallback() {
+      useLocalFallback = true;
+      setSyncStatus('Modo Local (Offline / Backup)', 'local');
+      loadFromLocalBackup();
+    }
+
+    function saveToLocalBackup() {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({
+          cards: state.cards,
+          connections: state.connections
+        }));
+      } catch (e) {}
+    }
+
+    function loadFromLocalBackup() {
+      try {
+        const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.cards = parsed.cards || {};
+          state.connections = parsed.connections || {};
+          renderAllCards();
+          renderConnections();
+        } else {
+          seedWelcomeCards();
+        }
+      } catch (e) {}
+    }
+
+    function seedWelcomeCards() {
+      if (Object.keys(state.cards).length > 0) return;
+      const id1 = generateId();
+      const id2 = generateId();
+      const defaultDurationMs = 15 * 60 * 1000; // 15 min padrão
+      const initialCards = {
+        [id1]: {
+          id: id1,
+          type: 'temp',
+          title: 'Nota Temporária',
+          content: 'Aviso rápido para a equipe!\n\nClique no relógio abaixo para escolher a duração de 1 min a 1 hora, ou clique na paleta 🎨 acima para mudar a cor.',
+          color: 'amber',
+          x: 110,
+          y: 120,
+          width: 295,
+          height: 250,
+          rotation: -1,
+          zIndex: 1,
+          durationMinutes: 15,
+          durationMs: defaultDurationMs,
+          expiresAt: Date.now() + defaultDurationMs
+        },
+        [id2]: {
+          id: id2,
+          type: 'list',
+          title: 'Lista de Convidados (Exemplo)',
+          color: 'wine',
+          x: 460,
+          y: 135,
+          width: 315,
+          height: 275,
+          rotation: 1,
+          zIndex: 2,
+          items: [
+            { id: 'i1', text: 'Lucas Mendes (VIP)', checked: true },
+            { id: 'i2', text: 'Fernanda Costa', checked: true },
+            { id: 'i3', text: 'Rafael Almeida', checked: false },
+            { id: 'i4', text: 'Juliana Martins', checked: false }
+          ]
+        }
+      };
+      state.cards = initialCards;
+      state.connections = {
+        ['conn_' + id1 + '_' + id2]: { id: 'conn_' + id1 + '_' + id2, from: id1, to: id2 }
+      };
+      saveToLocalBackup();
+      if (!useLocalFallback && cardsRef) {
+        cardsRef.update(state.cards).catch(() => enableLocalFallback());
+        connectionsRef.update(state.connections).catch(() => {});
+      }
+      renderAllCards();
+      renderConnections();
+    }
+
+    /**
+     * ============================================================================
+     * 4. OPERAÇÕES CRUD NO FIREBASE (TEMPO REAL)
+     * ============================================================================
+     */
+    function generateId() {
+      return 'card_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+    }
+
+    function saveCardToDB(cardId, partialData) {
+      if (!state.cards[cardId]) return;
+      state.cards[cardId] = { ...state.cards[cardId], ...partialData };
+      saveToLocalBackup();
+
+      if (!useLocalFallback && cardsRef) {
+        cardsRef.child(cardId).update(partialData).catch(() => {
+          enableLocalFallback();
+        });
+      }
+    }
+
+    function deleteCardFromDB(cardId) {
+      state.expiringCardIds.delete(cardId);
+      if (state.openColorMenuCardId === cardId) state.openColorMenuCardId = null;
+      if (state.openTimerMenuCardId === cardId) state.openTimerMenuCardId = null;
+
+      delete state.cards[cardId];
+      Object.keys(state.connections).forEach(connId => {
+        const c = state.connections[connId];
+        if (c.from === cardId || c.to === cardId) {
+          delete state.connections[connId];
+          if (!useLocalFallback && connectionsRef) {
+            connectionsRef.child(connId).remove().catch(() => {});
+          }
+        }
+      });
+
+      saveToLocalBackup();
+      const el = document.getElementById(cardId);
+      if (el) el.remove();
+      renderConnections();
+
+      if (!useLocalFallback && cardsRef) {
+        cardsRef.child(cardId).remove().catch(() => enableLocalFallback());
+      }
+    }
+
+    function createCard(type, extraProps = {}) {
+      const id = generateId();
+      state.topZIndex += 1;
+
+      const jitterX = (Math.random() - 0.5) * 90;
+      const jitterY = (Math.random() - 0.5) * 90;
+      const centerWorldX = (window.innerWidth / 2 - state.panX) / state.scale - 145 + jitterX;
+      const centerWorldY = (window.innerHeight / 2 - state.panY) / state.scale - 115 + jitterY;
+
+      const defaultMinutes = 10;
+      const defaultDurationMs = defaultMinutes * 60000;
+
+      const defaults = {
+        temp: {
+          title: 'Nota Temporária',
+          content: '',
+          color: 'amber',
+          width: 285,
+          height: 245,
+          durationMinutes: defaultMinutes,
+          durationMs: defaultDurationMs,
+          expiresAt: Date.now() + defaultDurationMs
+        },
+        text: {
+          title: 'Anotação',
+          content: '',
+          color: 'wine',
+          width: 300,
+          height: 220
+        },
+        list: {
+          title: 'Lista de Convidados',
+          color: 'emerald',
+          width: 320,
+          height: 310,
+          items: []
+        },
+        image: {
+          title: 'Imagem',
+          imageUrl: '',
+          color: 'midnight',
+          width: 320,
+          height: 260
+        }
+      };
+
+      const base = defaults[type] || defaults.text;
+      const newCard = {
+        id,
+        type,
+        title: base.title,
+        content: base.content || '',
+        color: base.color,
+        x: Math.round(centerWorldX),
+        y: Math.round(centerWorldY),
+        width: base.width,
+        height: base.height,
+        rotation: 0,
+        zIndex: state.topZIndex,
+        items: base.items || [],
+        imageUrl: base.imageUrl || '',
+        createdAt: Date.now(),
+        ...(type === 'temp' ? {
+          durationMinutes: base.durationMinutes,
+          durationMs: base.durationMs,
+          expiresAt: base.expiresAt
+        } : {}),
+        ...extraProps
+      };
+
+      state.cards[id] = newCard;
+      state.selectedCardId = id;
+      saveToLocalBackup();
+
+      if (!useLocalFallback && cardsRef) {
+        cardsRef.child(id).set(newCard).catch(() => enableLocalFallback());
+      }
+
+      renderSingleCard(newCard, true);
+
+      if (type === 'list' && (!newCard.items || newCard.items.length === 0)) {
+        openBulkListModal(id);
+      } else if (type === 'image' && !newCard.imageUrl) {
+        openImageModal(id);
+      }
+    }
+
+    function duplicateCard(cardId) {
+      const orig = state.cards[cardId];
+      if (!orig) return;
+      const copy = JSON.parse(JSON.stringify(orig));
+      delete copy.id;
+      copy.x = (orig.x || 0) + 35;
+      copy.y = (orig.y || 0) + 35;
+      if (orig.type === 'temp') {
+        const mins = orig.durationMinutes || 10;
+        copy.durationMinutes = mins;
+        copy.durationMs = mins * 60000;
+        copy.expiresAt = Date.now() + copy.durationMs;
+      }
+      createCard(orig.type, copy);
+      showToast('Caixa duplicada');
+    }
+
+    function promptClearTempCards() {
+      const tempIds = Object.keys(state.cards).filter(id => state.cards[id].type === 'temp');
+      if (tempIds.length === 0) {
+        showToast('Nenhuma nota temporária no quadro.');
+        return;
+      }
+      openConfirmModal(
+        'Limpar Notas Temporárias',
+        `Deseja excluir todas as ${tempIds.length} nota(s) temporária(s) do quadro para toda a equipe?`,
+        () => {
+          tempIds.forEach(id => deleteCardFromDB(id));
+          showToast(`${tempIds.length} nota(s) temporária(s) removida(s).`);
+        }
+      );
+    }
+
+    /**
+     * ============================================================================
+     * 5. RENDERIZAÇÃO DOS CARDS E MENU DE CORES PERSISTENTE POR CLIQUE
+     * ============================================================================
+     */
+    function renderAllCards() {
+      const container = document.getElementById('cards-container');
+      const existingIds = new Set(Array.from(container.children).map(el => el.id));
+      const incomingIds = new Set(Object.keys(state.cards));
+
+      existingIds.forEach(id => {
+        if (!incomingIds.has(id)) {
+          const el = document.getElementById(id);
+          if (el) el.remove();
+        }
+      });
+
+      Object.values(state.cards).forEach(card => {
+        renderSingleCard(card, false);
+      });
+    }
+
+    function renderSingleCard(card, isNew = false) {
+      const container = document.getElementById('cards-container');
+      let el = document.getElementById(card.id);
+      const isDark = document.documentElement.classList.contains('dark');
+      const theme = CARD_THEMES[card.color] || CARD_THEMES.graphite;
+
+      if (!el) {
+        el = document.createElement('div');
+        el.id = card.id;
+        el.className = `board-card border ${isNew ? 'card-enter' : ''}`;
+        container.appendChild(el);
+        buildCardInnerDOM(el, card);
+      }
+
+      const themeClasses = isDark ? theme.darkBg : theme.lightBg;
+      el.className = `board-card border ${themeClasses} ${state.selectedCardId === card.id ? 'selected' : ''} ${state.connectSourceId === card.id ? 'connecting-source' : ''}`;
+
+      el.style.left = `${card.x}px`;
+      el.style.top = `${card.y}px`;
+      el.style.width = `${card.width}px`;
+      el.style.height = `${card.height}px`;
+      el.style.zIndex = card.zIndex || 1;
+      el.style.transform = `rotate(${card.rotation || 0}deg)`;
+
+      const header = el.querySelector('.card-header');
+      if (header) {
+        header.className = `card-header card-drag-handle flex items-center justify-between gap-1.5 px-3 py-2 rounded-t-[15px] border-b ${isDark ? theme.headerDark : theme.headerLight}`;
+      }
+
+      // Atualizar estado visual do menu de cores (aberto/fechado e cor ativa)
+      updateColorPopoverState(el, card);
+
+      // Sincronizar conteúdo interno
+      syncCardContentDOM(el, card);
+    }
+
+    function updateColorPopoverState(el, card) {
+      const popover = el.querySelector('.color-popover');
+      if (!popover) return;
+      const isOpen = state.openColorMenuCardId === card.id;
+      popover.classList.toggle('hidden', !isOpen);
+
+      popover.querySelectorAll('.color-swatch-btn').forEach(btn => {
+        const swatchKey = btn.getAttribute('data-color');
+        const isCurrent = (card.color || 'graphite') === swatchKey;
+        btn.classList.toggle('ring-2', isCurrent);
+        btn.classList.toggle('ring-white', isCurrent);
+        btn.classList.toggle('scale-110', isCurrent);
+      });
+    }
+
+    function closeAllFloatingPopovers() {
+      let changed = false;
+      if (state.openColorMenuCardId) {
+        const prevId = state.openColorMenuCardId;
+        state.openColorMenuCardId = null;
+        const el = document.getElementById(prevId);
+        if (el && state.cards[prevId]) updateColorPopoverState(el, state.cards[prevId]);
+        changed = true;
+      }
+      if (state.openTimerMenuCardId) {
+        const prevTimerId = state.openTimerMenuCardId;
+        state.openTimerMenuCardId = null;
+        const el = document.getElementById(prevTimerId);
+        if (el) {
+          const pop = el.querySelector('.timer-popover');
+          if (pop) pop.classList.add('hidden');
+        }
+        changed = true;
+      }
+      return changed;
+    }
+
+    // Fechar popovers de cor ou timer ao clicar fora deles
+    document.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest('.color-menu-wrapper') && !e.target.closest('.timer-menu-wrapper')) {
+        closeAllFloatingPopovers();
+      }
+    });
+
+    function buildCardInnerDOM(el, card) {
+      el.innerHTML = `
+        <!-- Haste e Quadrado de Rotação -->
+        <div class="rotate-stem"></div>
+        <div class="rotate-handle" title="Arraste para rotacionar a caixa"></div>
+
+        <!-- Cabeçalho Arrastável + Seletor de Cor Persistente + Botão X -->
+        <div class="card-header card-drag-handle flex items-center justify-between gap-1.5 px-3 py-2 rounded-t-[15px] border-b">
+          <div class="flex items-center gap-1.5 flex-1 min-w-0">
+            <span class="text-xs select-none opacity-85">${getTypeIcon(card.type)}</span>
+            <input type="text" class="card-title-input card-editable bg-transparent font-semibold text-xs sm:text-sm w-full focus:outline-none truncate" placeholder="Título..." />
+          </div>
+          
+          <div class="flex items-center gap-1 shrink-0">
+            <!-- Seletor de Cor Persistente por Clique -->
+            <div class="color-menu-wrapper relative flex items-center">
+              <button type="button" class="btn-toggle-color w-6 h-6 rounded-lg flex items-center justify-center hover:bg-black/15 dark:hover:bg-white/15 text-xs transition" title="Escolher cor da caixa">🎨</button>
+              <div class="color-popover hidden absolute right-0 top-8 z-40 w-48 p-2.5 rounded-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 shadow-2xl">
+                <div class="flex items-center justify-between mb-2 px-0.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Cor da Caixa</span>
+                  <button type="button" class="btn-close-color-pop text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-white leading-none">✕</button>
+                </div>
+                <div class="grid grid-cols-4 gap-2">
+                  ${Object.entries(CARD_THEMES).map(([key, t]) => `
+                    <button type="button" data-color="${key}" class="color-swatch-btn flex flex-col items-center gap-1 p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-900 transition" title="${t.name}">
+                      <span class="w-6 h-6 rounded-full border border-white/30 shadow-sm block" style="background:${t.dot}"></span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- Duplicar -->
+            <button type="button" class="btn-duplicate w-6 h-6 rounded-lg flex items-center justify-center hover:bg-black/15 dark:hover:bg-white/15 text-[11px] opacity-75 hover:opacity-100 transition" title="Duplicar caixa">⧉</button>
+
+            <!-- Botão X para Fechar/Excluir -->
+            <button type="button" class="btn-close-card w-6 h-6 rounded-lg flex items-center justify-center bg-rose-500/15 hover:bg-rose-600 text-rose-600 dark:text-rose-400 hover:text-white font-bold text-xs transition" title="Fechar e excluir caixa">✕</button>
+          </div>
+        </div>
+
+        <!-- Corpo Dinâmico do Card -->
+        <div class="card-body flex-1 flex flex-col min-h-0 overflow-hidden p-3"></div>
+
+        <!-- Bolinha de Redimensionamento -->
+        <div class="resize-handle" title="Arraste para redimensionar"></div>
+      `;
+
+      // Seleção ou conexão ao clicar no card
+      el.addEventListener('pointerdown', (e) => {
+        if (state.connectMode) {
+          e.stopPropagation();
+          handleCardConnectClick(card.id);
+          return;
+        }
+        bringCardToFront(card.id);
+      });
+
+      // Botão X de Fechar
+      const closeBtn = el.querySelector('.btn-close-card');
+      closeBtn.addEventListener('pointerdown', e => e.stopPropagation());
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteCardFromDB(card.id);
+      });
+
+      // Botão Duplicar
+      const dupBtn = el.querySelector('.btn-duplicate');
+      dupBtn.addEventListener('pointerdown', e => e.stopPropagation());
+      dupBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        duplicateCard(card.id);
+      });
+
+      // Menu de Cores Persistente por Clique
+      const colorWrapper = el.querySelector('.color-menu-wrapper');
+      const toggleColorBtn = el.querySelector('.btn-toggle-color');
+      const closeColorPopBtn = el.querySelector('.btn-close-color-pop');
+
+      colorWrapper.addEventListener('pointerdown', e => e.stopPropagation());
+      toggleColorBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wasOpen = state.openColorMenuCardId === card.id;
+        closeAllFloatingPopovers();
+        if (!wasOpen) {
+          state.openColorMenuCardId = card.id;
+          updateColorPopoverState(el, state.cards[card.id]);
+        }
+      });
+
+      closeColorPopBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.openColorMenuCardId = null;
+        updateColorPopoverState(el, state.cards[card.id]);
+      });
+
+      el.querySelectorAll('.color-swatch-btn').forEach(btn => {
+        btn.addEventListener('pointerdown', e => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const newColor = btn.getAttribute('data-color');
+          state.openColorMenuCardId = null; // Fecha após escolher a cor
+          saveCardToDB(card.id, { color: newColor });
+          renderSingleCard(state.cards[card.id]);
+        });
+      });
+
+      // Edição do Título em tempo real
+      const titleInput = el.querySelector('.card-title-input');
+      titleInput.addEventListener('pointerdown', e => e.stopPropagation());
+      titleInput.addEventListener('input', debounce(() => {
+        saveCardToDB(card.id, { title: titleInput.value });
+      }, 250));
+
+      // Drag, Resize e Rotate
+      setupCardDrag(el, card.id);
+      setupCardResize(el, card.id);
+      setupCardRotate(el, card.id);
+
+      // Montar corpo específico por tipo
+      const body = el.querySelector('.card-body');
+      if (card.type === 'temp') {
+        buildTempCardBody(body, card.id);
+      } else if (card.type === 'text') {
+        body.innerHTML = `
+          <textarea class="card-textarea card-editable w-full h-full bg-transparent resize-none focus:outline-none custom-scroll leading-relaxed text-sm" placeholder="Escreva sua anotação aqui..."></textarea>
+        `;
+        const textarea = body.querySelector('.card-textarea');
+        textarea.addEventListener('pointerdown', e => e.stopPropagation());
+        textarea.addEventListener('input', debounce(() => {
+          saveCardToDB(card.id, { content: textarea.value });
+        }, 250));
+      } else if (card.type === 'list') {
+        buildListCardBody(body, card.id);
+      } else if (card.type === 'image') {
+        buildImageCardBody(body, card.id);
+      }
+    }
+
+    function syncCardContentDOM(el, card) {
+      const titleInput = el.querySelector('.card-title-input');
+      if (titleInput && document.activeElement !== titleInput) {
+        titleInput.value = card.title || '';
+      }
+
+      if (card.type === 'temp') {
+        const textarea = el.querySelector('.card-textarea');
+        if (textarea && document.activeElement !== textarea) {
+          textarea.value = card.content || '';
+        }
+        updateTempCardTimerUI(el, card);
+      } else if (card.type === 'text') {
+        const textarea = el.querySelector('.card-textarea');
+        if (textarea && document.activeElement !== textarea) {
+          textarea.value = card.content || '';
+        }
+      } else if (card.type === 'list') {
+        renderListItemsDOM(el.querySelector('.card-body'), card);
+      } else if (card.type === 'image') {
+        renderImageBodyDOM(el.querySelector('.card-body'), card);
+      }
+    }
+
+    function getTypeIcon(type) {
+      switch (type) {
+        case 'temp': return '⏳';
+        case 'list': return '☑️';
+        case 'image': return '🖼️';
+        default: return '📝';
+      }
+    }
+
+    function bringCardToFront(cardId) {
+      state.selectedCardId = cardId;
+      document.querySelectorAll('.board-card').forEach(c => c.classList.remove('selected'));
+      const el = document.getElementById(cardId);
+      if (el) el.classList.add('selected');
+
+      const card = state.cards[cardId];
+      if (card && (card.zIndex || 1) < state.topZIndex) {
+        state.topZIndex += 1;
+        card.zIndex = state.topZIndex;
+        if (el) el.style.zIndex = state.topZIndex;
+        saveCardToDB(cardId, { zIndex: state.topZIndex });
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 6. ANOTAÇÃO TEMPORÁRIA COM TEMPO CONFIGURÁVEL (1 MINUTO A 1 HORA)
+     * ============================================================================
+     */
+    function buildTempCardBody(body, cardId) {
+      body.innerHTML = `
+        <textarea class="card-textarea card-editable w-full flex-1 bg-transparent resize-none focus:outline-none custom-scroll leading-relaxed font-hand text-xl sm:text-2xl" placeholder="Escreva sua anotação temporária..."></textarea>
+
+        <!-- Barra de Cronômetro e Seletor de Duração (1 min a 1 hora) -->
+        <div class="timer-menu-wrapper relative mt-2 pt-2 border-t border-black/10 dark:border-white/10">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="timer-badge inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                ⏱ <span class="timer-countdown">10:00</span>
+              </span>
+              <span class="timer-duration-label text-[10px] opacity-65 font-medium">(10 min)</span>
+            </div>
+
+            <button type="button" class="btn-toggle-timer px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-black/10 dark:bg-white/10 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 transition flex items-center gap-1" title="Alterar tempo de duração (1 min a 1 hora)">
+              <span>Tempo</span>
+              <span class="text-[9px]">▾</span>
+            </button>
+          </div>
+
+          <!-- Barra de Progresso Regressiva -->
+          <div class="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden mt-1.5">
+            <div class="timer-progress-bar h-full rounded-full bg-amber-500 transition-all duration-500" style="width: 100%"></div>
+          </div>
+
+          <!-- Popover Persistente de Seleção de Tempo (1 min a 60 min / 1 hora) -->
+          <div class="timer-popover hidden absolute bottom-11 right-0 z-40 w-64 p-3 rounded-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 shadow-2xl">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">Duração da Nota</span>
+              <button type="button" class="btn-close-timer-pop text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-white">✕</button>
+            </div>
+
+            <!-- Botões Rápidos: 1m, 5m, 10m, 15m, 30m, 45m, 1h -->
+            <div class="grid grid-cols-4 gap-1.5 mb-3">
+              ${TIMER_PRESETS.map(mins => `
+                <button type="button" data-mins="${mins}" class="btn-preset-mins px-1.5 py-1 rounded-lg text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-900 hover:bg-amber-500 hover:text-white text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 transition">
+                  ${mins === 60 ? '1 hora' : mins + ' min'}
+                </button>
+              `).join('')}
+            </div>
+
+            <!-- Controle Deslizante + Input Numérico Exato (1 a 60 min) -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+                <span>Personalizado (1 a 60 min):</span>
+                <div class="flex items-center gap-1">
+                  <input type="number" min="1" max="60" value="10" class="timer-number-input card-editable w-12 px-1.5 py-0.5 rounded-md text-center text-xs font-bold bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white border border-zinc-300 dark:border-zinc-700 focus:outline-none focus:ring-1 focus:ring-amber-500" />
+                  <span>min</span>
+                </div>
+              </div>
+              <input type="range" min="1" max="60" value="10" class="timer-slider w-full" />
+            </div>
+          </div>
+        </div>
+      `;
+
+      const textarea = body.querySelector('.card-textarea');
+      textarea.addEventListener('pointerdown', e => e.stopPropagation());
+      textarea.addEventListener('input', debounce(() => {
+        saveCardToDB(cardId, { content: textarea.value });
+      }, 250));
+
+      const timerWrapper = body.querySelector('.timer-menu-wrapper');
+      const toggleTimerBtn = body.querySelector('.btn-toggle-timer');
+      const closeTimerPopBtn = body.querySelector('.btn-close-timer-pop');
+      const timerPopover = body.querySelector('.timer-popover');
+      const slider = body.querySelector('.timer-slider');
+      const numberInput = body.querySelector('.timer-number-input');
+
+      timerWrapper.addEventListener('pointerdown', e => e.stopPropagation());
+
+      toggleTimerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wasOpen = state.openTimerMenuCardId === cardId;
+        closeAllFloatingPopovers();
+        if (!wasOpen) {
+          state.openTimerMenuCardId = cardId;
+          timerPopover.classList.remove('hidden');
+          const curMins = state.cards[cardId]?.durationMinutes || 10;
+          slider.value = curMins;
+          numberInput.value = curMins;
+        }
+      });
+
+      closeTimerPopBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.openTimerMenuCardId = null;
+        timerPopover.classList.add('hidden');
+      });
+
+      // Botões de duração predefinida (1 min a 1 hora)
+      body.querySelectorAll('.btn-preset-mins').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const mins = parseInt(btn.getAttribute('data-mins'), 10);
+          slider.value = mins;
+          numberInput.value = mins;
+          applyCardDuration(cardId, mins);
+        });
+      });
+
+      // Slider de 1 a 60 minutos
+      slider.addEventListener('input', () => {
+        const mins = Math.min(60, Math.max(1, parseInt(slider.value, 10) || 1));
+        numberInput.value = mins;
+        applyCardDuration(cardId, mins);
+      });
+
+      // Input numérico de 1 a 60 minutos
+      numberInput.addEventListener('change', () => {
+        let mins = parseInt(numberInput.value, 10);
+        if (isNaN(mins) || mins < 1) mins = 1;
+        if (mins > 60) mins = 60;
+        numberInput.value = mins;
+        slider.value = mins;
+        applyCardDuration(cardId, mins);
+      });
+    }
+
+    function applyCardDuration(cardId, minutes) {
+      const clampedMinutes = Math.min(60, Math.max(1, Number(minutes) || 10));
+      const durationMs = clampedMinutes * 60000;
+      const expiresAt = Date.now() + durationMs;
+
+      saveCardToDB(cardId, {
+        durationMinutes: clampedMinutes,
+        durationMs,
+        expiresAt
+      });
+
+      const el = document.getElementById(cardId);
+      if (el && state.cards[cardId]) {
+        updateTempCardTimerUI(el, state.cards[cardId]);
+      }
+      showToast(`Tempo definido para ${clampedMinutes === 60 ? '1 hora' : clampedMinutes + ' min'}`);
+    }
+
+    function updateTempCardTimerUI(el, card) {
+      if (!el || card.type !== 'temp') return;
+      const countdownEl = el.querySelector('.timer-countdown');
+      const durationLabelEl = el.querySelector('.timer-duration-label');
+      const progressBar = el.querySelector('.timer-progress-bar');
+      const badgeEl = el.querySelector('.timer-badge');
+      if (!countdownEl || !progressBar) return;
+
+      const durationMins = card.durationMinutes || 10;
+      const durationMs = card.durationMs || durationMins * 60000;
+      const expiresAt = card.expiresAt || (Date.now() + durationMs);
+      const remainingMs = Math.max(0, expiresAt - Date.now());
+
+      const totalSeconds = Math.ceil(remainingMs / 1000);
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      countdownEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+      if (durationLabelEl) {
+        durationLabelEl.textContent = durationMins === 60 ? '(1 hora)' : `(${durationMins} min)`;
+      }
+
+      const pct = Math.min(100, Math.max(0, (remainingMs / durationMs) * 100));
+      progressBar.style.width = `${pct}%`;
+
+      // Alerta visual quando faltar menos de 1 minuto
+      if (remainingMs <= 60000 && remainingMs > 0) {
+        progressBar.classList.remove('bg-amber-500');
+        progressBar.classList.add('bg-rose-500');
+        if (badgeEl) {
+          badgeEl.classList.remove('bg-amber-500/20', 'text-amber-700', 'dark:text-amber-300', 'border-amber-500/30');
+          badgeEl.classList.add('bg-rose-500/25', 'text-rose-600', 'dark:text-rose-300', 'border-rose-500/40');
+        }
+      } else {
+        progressBar.classList.add('bg-amber-500');
+        progressBar.classList.remove('bg-rose-500');
+        if (badgeEl) {
+          badgeEl.classList.add('bg-amber-500/20', 'text-amber-700', 'dark:text-amber-300', 'border-amber-500/30');
+          badgeEl.classList.remove('bg-rose-500/25', 'text-rose-600', 'dark:text-rose-300', 'border-rose-500/40');
+        }
+      }
+
+      // Expiração automática ao chegar a zero
+      if (remainingMs <= 0 && !state.expiringCardIds.has(card.id)) {
+        state.expiringCardIds.add(card.id);
+        el.classList.add('expiring-out');
+        setTimeout(() => {
+          deleteCardFromDB(card.id);
+          showToast(`Nota temporária "${card.title || 'Sem título'}" expirou.`);
+        }, 450);
+      }
+    }
+
+    // Loop de atualização de 1 segundo para todos os cronômetros ativos
+    setInterval(() => {
+      Object.values(state.cards).forEach(card => {
+        if (card.type === 'temp') {
+          const el = document.getElementById(card.id);
+          if (el) updateTempCardTimerUI(el, card);
+        }
+      });
+    }, 1000);
+
+    /**
+     * ============================================================================
+     * 7. LÓGICA DA LISTA INTELIGENTE (CONVIDADOS / COMPRAS COM QUEBRA DE LINHA)
+     * ============================================================================
+     */
+    function buildListCardBody(body, cardId) {
+      body.innerHTML = `
+        <div class="flex items-center justify-between gap-1.5 mb-2">
+          <span class="list-counter text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">0 / 0 confirmados</span>
+          <button type="button" class="btn-open-bulk px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition" title="Colar lista com várias linhas de uma vez">+ Colar Lista</button>
+        </div>
+
+        <div class="flex items-center gap-1.5 mb-2">
+          <input type="text" class="list-quick-input card-editable flex-1 px-2.5 py-1.5 rounded-xl text-xs bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-emerald-500" placeholder="Buscar ou digitar nome + Enter..." />
+          <button type="button" class="btn-add-single px-2.5 py-1.5 rounded-xl text-xs font-bold bg-black/10 dark:bg-white/10 hover:bg-emerald-500 hover:text-white transition" title="Adicionar item">+</button>
+        </div>
+
+        <div class="list-items-container flex-1 overflow-y-auto custom-scroll space-y-1 pr-1"></div>
+      `;
+
+      const quickInput = body.querySelector('.list-quick-input');
+      const addBtn = body.querySelector('.btn-add-single');
+      const bulkBtn = body.querySelector('.btn-open-bulk');
+
+      quickInput.addEventListener('pointerdown', e => e.stopPropagation());
+      
+      quickInput.addEventListener('input', () => {
+        const card = state.cards[cardId];
+        if (card) renderListItemsDOM(body, card, quickInput.value.trim().toLowerCase());
+      });
+
+      quickInput.addEventListener('paste', (e) => {
+        const pasted = (e.clipboardData || window.clipboardData).getData('text');
+        if (pasted && pasted.includes('\n')) {
+          e.preventDefault();
+          appendLinesToListCard(cardId, pasted);
+          quickInput.value = '';
+        }
+      });
+
+      quickInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && quickInput.value.trim()) {
+          e.preventDefault();
+          appendLinesToListCard(cardId, quickInput.value);
+          quickInput.value = '';
+        }
+      });
+
+      addBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (quickInput.value.trim()) {
+          appendLinesToListCard(cardId, quickInput.value);
+          quickInput.value = '';
+        } else {
+          openBulkListModal(cardId);
+        }
+      });
+
+      bulkBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openBulkListModal(cardId);
+      });
+    }
+
+    function appendLinesToListCard(cardId, rawText) {
+      const card = state.cards[cardId];
+      if (!card) return;
+
+      const lines = rawText
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => line.length > 0);
+
+      if (lines.length === 0) return;
+
+      const currentItems = Array.isArray(card.items) ? [...card.items] : [];
+      lines.forEach((line, idx) => {
+        currentItems.push({
+          id: 'item_' + Date.now().toString(36) + '_' + idx + '_' + Math.random().toString(36).substring(2, 5),
+          text: line,
+          checked: false
+        });
+      });
+
+      saveCardToDB(cardId, { items: currentItems });
+      const el = document.getElementById(cardId);
+      if (el) renderListItemsDOM(el.querySelector('.card-body'), state.cards[cardId]);
+      showToast(`${lines.length} item(ns) adicionado(s) à lista!`);
+    }
+
+    function renderListItemsDOM(body, card, filterQuery = '') {
+      if (!body) return;
+      const items = Array.isArray(card.items) ? card.items : [];
+      const counterEl = body.querySelector('.list-counter');
+      const listContainer = body.querySelector('.list-items-container');
+      const quickInput = body.querySelector('.list-quick-input');
+
+      const activeFilter = filterQuery || (quickInput ? quickInput.value.trim().toLowerCase() : '');
+
+      const checkedCount = items.filter(i => i.checked).length;
+      if (counterEl) {
+        counterEl.textContent = `${checkedCount} / ${items.length} confirmados`;
+      }
+
+      if (!listContainer) return;
+
+      const filtered = activeFilter
+        ? items.filter(item => item.text.toLowerCase().includes(activeFilter))
+        : items;
+
+      if (filtered.length === 0) {
+        listContainer.innerHTML = `
+          <div class="text-center py-6 text-xs opacity-60">
+            ${items.length === 0 ? 'Lista vazia. Clique em "+ Colar Lista" ou cole nomes aqui.' : 'Nenhum nome encontrado na busca.'}
+          </div>
+        `;
+        return;
+      }
+
+      listContainer.innerHTML = filtered.map(item => `
+        <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl transition ${item.checked ? 'bg-emerald-500/15 opacity-75' : 'bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10'}">
+          <label class="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer select-none">
+            <input type="checkbox" data-item-id="${item.id}" ${item.checked ? 'checked' : ''} class="list-item-checkbox w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" />
+            <span class="text-xs sm:text-[13px] truncate ${item.checked ? 'line-through text-emerald-700 dark:text-emerald-300 font-medium' : ''}" title="${escapeHtml(item.text)}">${escapeHtml(item.text)}</span>
+          </label>
+          <button type="button" data-del-item="${item.id}" class="btn-del-item text-[11px] opacity-40 hover:opacity-100 hover:text-rose-500 px-1 transition" title="Remover linha">✕</button>
+        </div>
+      `).join('');
+
+      listContainer.querySelectorAll('.list-item-checkbox').forEach(cb => {
+        cb.addEventListener('pointerdown', e => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          const itemId = cb.getAttribute('data-item-id');
+          const updated = (state.cards[card.id].items || []).map(it =>
+            it.id === itemId ? { ...it, checked: cb.checked } : it
+          );
+          saveCardToDB(card.id, { items: updated });
+          renderListItemsDOM(body, state.cards[card.id]);
+        });
+      });
+
+      listContainer.querySelectorAll('.btn-del-item').forEach(btn => {
+        btn.addEventListener('pointerdown', e => e.stopPropagation());
+        btn.addEventListener('click', () => {
+          const itemId = btn.getAttribute('data-del-item');
+          const updated = (state.cards[card.id].items || []).filter(it => it.id !== itemId);
+          saveCardToDB(card.id, { items: updated });
+          renderListItemsDOM(body, state.cards[card.id]);
+        });
+      });
+    }
+
+    function openBulkListModal(cardId) {
+      state.activeBulkListCardId = cardId;
+      const modal = document.getElementById('bulk-list-modal');
+      const textarea = document.getElementById('bulk-list-textarea');
+      const counter = document.getElementById('bulk-line-counter');
+      textarea.value = '';
+      counter.textContent = '0 linhas detectadas';
+      modal.classList.remove('hidden');
+      setTimeout(() => textarea.focus(), 50);
+
+      textarea.oninput = () => {
+        const count = textarea.value.split(/\r?\n/).filter(l => l.trim().length > 0).length;
+        counter.textContent = `${count} linha(s) detectada(s)`;
+      };
+    }
+
+    function closeBulkListModal() {
+      document.getElementById('bulk-list-modal').classList.add('hidden');
+      state.activeBulkListCardId = null;
+    }
+
+    function submitBulkList() {
+      const textarea = document.getElementById('bulk-list-textarea');
+      if (state.activeBulkListCardId && textarea.value.trim()) {
+        appendLinesToListCard(state.activeBulkListCardId, textarea.value);
+      }
+      closeBulkListModal();
+    }
+
+    /**
+     * ============================================================================
+     * 8. CAIXA DE IMAGEM (UPLOAD COMPRIMIDO, URL E CTRL+V GLOBAL)
+     * ============================================================================
+     */
+    function buildImageCardBody(body, cardId) {
+      body.innerHTML = `
+        <div class="image-wrapper relative w-full h-full rounded-xl overflow-hidden bg-black/15 dark:bg-black/40 flex items-center justify-center group">
+          <img class="card-img hidden w-full h-full object-contain pointer-events-none" alt="Imagem anexada" />
+          <div class="img-placeholder flex flex-col items-center justify-center text-center p-4">
+            <span class="text-2xl mb-1">🖼️</span>
+            <p class="text-xs opacity-75 mb-2">Nenhuma imagem selecionada</p>
+            <button type="button" class="btn-pick-img px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow transition">Escolher / Colar Imagem</button>
+          </div>
+          <button type="button" class="btn-change-img hidden group-hover:flex absolute bottom-2 right-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-black/75 text-white hover:bg-black transition">Trocar Imagem</button>
+        </div>
+      `;
+
+      body.querySelector('.btn-pick-img').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openImageModal(cardId);
+      });
+      body.querySelector('.btn-change-img').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openImageModal(cardId);
+      });
+    }
+
+    function renderImageBodyDOM(body, card) {
+      if (!body) return;
+      const img = body.querySelector('.card-img');
+      const placeholder = body.querySelector('.img-placeholder');
+      const changeBtn = body.querySelector('.btn-change-img');
+
+      if (card.imageUrl) {
+        if (img.src !== card.imageUrl) img.src = card.imageUrl;
+        img.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+        changeBtn.classList.remove('hidden');
+        img.onerror = () => {
+          img.src = 'https://placehold.co/400x300/18181b/a1a1aa?text=Imagem+Indisponivel';
+        };
+      } else {
+        img.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        changeBtn.classList.add('hidden');
+      }
+    }
+
+    function openImageModal(cardId) {
+      state.activeImageCardId = cardId;
+      document.getElementById('image-url-input').value = '';
+      document.getElementById('image-file-input').value = '';
+      document.getElementById('image-modal').classList.remove('hidden');
+    }
+
+    function closeImageModal() {
+      document.getElementById('image-modal').classList.add('hidden');
+      state.activeImageCardId = null;
+    }
+
+    function submitImageUrl() {
+      const url = document.getElementById('image-url-input').value.trim();
+      if (!url) return;
+      if (state.activeImageCardId && state.cards[state.activeImageCardId]) {
+        saveCardToDB(state.activeImageCardId, { imageUrl: url });
+        renderSingleCard(state.cards[state.activeImageCardId]);
+      } else {
+        createCard('image', { imageUrl: url });
+      }
+      closeImageModal();
+    }
+
+    function handleImageFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      compressImageFileToDataURL(file, (dataUrl) => {
+        if (state.activeImageCardId && state.cards[state.activeImageCardId]) {
+          saveCardToDB(state.activeImageCardId, { imageUrl: dataUrl });
+          renderSingleCard(state.cards[state.activeImageCardId]);
+        } else {
+          createCard('image', { imageUrl: dataUrl });
+        }
+        closeImageModal();
+      });
+    }
+
+    function compressImageFileToDataURL(file, callback) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX_DIM = 900;
+          let w = img.width;
+          let h = img.height;
+          if (w > MAX_DIM || h > MAX_DIM) {
+            if (w > h) {
+              h = Math.round((h * MAX_DIM) / w);
+              w = MAX_DIM;
+            } else {
+              w = Math.round((w * MAX_DIM) / h);
+              h = MAX_DIM;
+            }
+          }
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/jpeg', 0.78);
+          callback(compressed);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    window.addEventListener('paste', (e) => {
+      const items = (e.clipboardData || window.clipboardData).items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const blob = items[i].getAsFile();
+          compressImageFileToDataURL(blob, (dataUrl) => {
+            if (state.activeImageCardId && state.cards[state.activeImageCardId]) {
+              saveCardToDB(state.activeImageCardId, { imageUrl: dataUrl });
+              renderSingleCard(state.cards[state.activeImageCardId]);
+              closeImageModal();
+            } else {
+              createCard('image', { imageUrl: dataUrl, title: 'Imagem Colada' });
+            }
+            showToast('Imagem colada no quadro!');
+          });
+          break;
+        }
+      }
+    });
+
+    /**
+     * ============================================================================
+     * 9. MECÂNICAS DE ARRASTAR (DRAG), REDIMENSIONAR (BOLINHA) E ROTACIONAR (QUADRADO)
+     * ============================================================================
+     */
+    function setupCardDrag(el, cardId) {
+      const handle = el.querySelector('.card-drag-handle');
+      let startX = 0, startY = 0, origX = 0, origY = 0, dragging = false;
+
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('input, button, .color-menu-wrapper')) return;
+        e.stopPropagation();
+        dragging = true;
+        state.isInteracting = true;
+        handle.setPointerCapture(e.pointerId);
+
+        startX = e.clientX;
+        startY = e.clientY;
+        const card = state.cards[cardId];
+        origX = card.x || 0;
+        origY = card.y || 0;
+      });
+
+      handle.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = (e.clientX - startX) / state.scale;
+        const dy = (e.clientY - startY) / state.scale;
+        const newX = Math.round(origX + dx);
+        const newY = Math.round(origY + dy);
+
+        el.style.left = `${newX}px`;
+        el.style.top = `${newY}px`;
+        state.cards[cardId].x = newX;
+        state.cards[cardId].y = newY;
+        renderConnections();
+      });
+
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        state.isInteracting = false;
+        try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+        const card = state.cards[cardId];
+        if (card) {
+          saveCardToDB(cardId, { x: card.x, y: card.y });
+        }
+      };
+
+      handle.addEventListener('pointerup', endDrag);
+      handle.addEventListener('pointercancel', endDrag);
+    }
+
+    function setupCardResize(el, cardId) {
+      const handle = el.querySelector('.resize-handle');
+      let startX = 0, startY = 0, origW = 0, origH = 0, resizing = false;
+
+      handle.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        resizing = true;
+        state.isInteracting = true;
+        handle.setPointerCapture(e.pointerId);
+
+        startX = e.clientX;
+        startY = e.clientY;
+        const card = state.cards[cardId];
+        origW = card.width || 280;
+        origH = card.height || 220;
+      });
+
+      handle.addEventListener('pointermove', (e) => {
+        if (!resizing) return;
+        const dx = (e.clientX - startX) / state.scale;
+        const dy = (e.clientY - startY) / state.scale;
+        const newW = Math.max(230, Math.round(origW + dx));
+        const newH = Math.max(150, Math.round(origH + dy));
+
+        el.style.width = `${newW}px`;
+        el.style.height = `${newH}px`;
+        state.cards[cardId].width = newW;
+        state.cards[cardId].height = newH;
+        renderConnections();
+      });
+
+      const endResize = (e) => {
+        if (!resizing) return;
+        resizing = false;
+        state.isInteracting = false;
+        try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+        const card = state.cards[cardId];
+        if (card) {
+          saveCardToDB(cardId, { width: card.width, height: card.height });
+        }
+      };
+
+      handle.addEventListener('pointerup', endResize);
+      handle.addEventListener('pointercancel', endResize);
+    }
+
+    function setupCardRotate(el, cardId) {
+      const handle = el.querySelector('.rotate-handle');
+      let rotating = false;
+
+      handle.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        rotating = true;
+        state.isInteracting = true;
+        handle.setPointerCapture(e.pointerId);
+      });
+
+      handle.addEventListener('pointermove', (e) => {
+        if (!rotating) return;
+        const rect = el.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+
+        const angleRad = Math.atan2(e.clientY - centerY, e.clientX - centerX);
+        let deg = Math.round((angleRad * 180) / Math.PI + 90);
+
+        const snapAngles = [0, 45, 90, 135, 180, -45, -90, -135, -180];
+        for (const snap of snapAngles) {
+          if (Math.abs(deg - snap) <= 3) {
+            deg = snap;
+            break;
+          }
+        }
+
+        el.style.transform = `rotate(${deg}deg)`;
+        state.cards[cardId].rotation = deg;
+      });
+
+      const endRotate = (e) => {
+        if (!rotating) return;
+        rotating = false;
+        state.isInteracting = false;
+        try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+        const card = state.cards[cardId];
+        if (card) {
+          saveCardToDB(cardId, { rotation: card.rotation });
+        }
+      };
+
+      handle.addEventListener('pointerup', endRotate);
+      handle.addEventListener('pointercancel', endRotate);
+    }
+
+    /**
+     * ============================================================================
+     * 10. CONEXÕES DE MAPA MENTAL (LINHAS CURVAS ENTRE CAIXAS)
+     * ============================================================================
+     */
+    function toggleConnectMode(forceState) {
+      state.connectMode = typeof forceState === 'boolean' ? forceState : !state.connectMode;
+      state.connectSourceId = null;
+
+      const btn = document.getElementById('btn-connect-mode');
+      const banner = document.getElementById('connect-banner');
+      const bannerText = document.getElementById('connect-banner-text');
+
+      document.querySelectorAll('.board-card').forEach(c => c.classList.remove('connecting-source'));
+
+      if (state.connectMode) {
+        btn.classList.add('ring-2', 'ring-emerald-500', 'bg-emerald-500/20');
+        bannerText.textContent = 'Clique na primeira caixa para iniciar a linha de conexão';
+        banner.classList.remove('hidden');
+      } else {
+        btn.classList.remove('ring-2', 'ring-emerald-500', 'bg-emerald-500/20');
+        banner.classList.add('hidden');
+      }
+    }
+
+    function handleCardConnectClick(cardId) {
+      const bannerText = document.getElementById('connect-banner-text');
+      if (!state.connectSourceId) {
+        state.connectSourceId = cardId;
+        const el = document.getElementById(cardId);
+        if (el) el.classList.add('connecting-source');
+        bannerText.textContent = 'Agora clique na segunda caixa para conectar (ou na mesma para cancelar)';
+      } else if (state.connectSourceId === cardId) {
+        toggleConnectMode(false);
+      } else {
+        const from = state.connectSourceId;
+        const to = cardId;
+        const connId = `conn_${from}_${to}`;
+        const reverseId = `conn_${to}_${from}`;
+
+        if (!state.connections[connId] && !state.connections[reverseId]) {
+          const newConn = { id: connId, from, to };
+          state.connections[connId] = newConn;
+          saveToLocalBackup();
+          if (!useLocalFallback && connectionsRef) {
+            connectionsRef.child(connId).set(newConn).catch(() => {});
+          }
+          renderConnections();
+          showToast('Caixas conectadas! Clique na linha para remover se precisar.');
+        }
+        toggleConnectMode(false);
+      }
+    }
+
+    function renderConnections() {
+      const group = document.getElementById('connections-group');
+      if (!group) return;
+      const isDark = document.documentElement.classList.contains('dark');
+      const strokeColor = isDark ? '#dc2626' : '#991b1b';
+      const markerUrl = isDark ? 'url(#arrow-dark)' : 'url(#arrow-light)';
+      const OFFSET = 15000;
+
+      let svgHTML = '';
+      Object.values(state.connections).forEach(conn => {
+        const c1 = state.cards[conn.from];
+        const c2 = state.cards[conn.to];
+        if (!c1 || !c2) return;
+
+        const x1 = c1.x + (c1.width || 280) / 2 + OFFSET;
+        const y1 = c1.y + (c1.height || 220) / 2 + OFFSET;
+        const x2 = c2.x + (c2.width || 280) / 2 + OFFSET;
+        const y2 = c2.y + (c2.height || 220) / 2 + OFFSET;
+
+        const dx = Math.abs(x2 - x1) * 0.45;
+        const d = `M ${x1} ${y1} C ${x1 + (x2 > x1 ? dx : -dx)} ${y1}, ${x2 - (x2 > x1 ? dx : -dx)} ${y2}, ${x2} ${y2}`;
+
+        svgHTML += `<path d="${d}" stroke="${strokeColor}" marker-end="${markerUrl}" class="connection-path" data-conn-id="${conn.id}" />`;
+      });
+
+      group.innerHTML = svgHTML;
+
+      group.querySelectorAll('.connection-path').forEach(path => {
+        path.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const connId = path.getAttribute('data-conn-id');
+          delete state.connections[connId];
+          saveToLocalBackup();
+          if (!useLocalFallback && connectionsRef) {
+            connectionsRef.child(connId).remove().catch(() => {});
+          }
+          renderConnections();
+          showToast('Conexão removida');
+        });
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 11. NAVEGAÇÃO INFINITA DO CANVAS (PAN & ZOOM) E MODO ESCURO/CLARO
+     * ============================================================================
+     */
+    function updateWorldTransform() {
+      const world = document.getElementById('world');
+      const viewport = document.getElementById('viewport');
+      world.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
+
+      const gridSize = 28 * state.scale;
+      viewport.style.backgroundSize = `${gridSize}px ${gridSize}px`;
+      viewport.style.backgroundPosition = `${state.panX}px ${state.panY}px`;
+
+      document.getElementById('zoom-label').textContent = `${Math.round(state.scale * 100)}%`;
+    }
+
+    function setupCanvasPanAndZoom() {
+      const viewport = document.getElementById('viewport');
+      let isPanning = false;
+      let startPanX = 0, startPanY = 0;
+
+      viewport.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.board-card')) return;
+        isPanning = true;
+        viewport.classList.add('panning');
+        startPanX = e.clientX - state.panX;
+        startPanY = e.clientY - state.panY;
+
+        state.selectedCardId = null;
+        document.querySelectorAll('.board-card').forEach(c => c.classList.remove('selected'));
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isPanning) return;
+        state.panX = e.clientX - startPanX;
+        state.panY = e.clientY - startPanY;
+        updateWorldTransform();
+      });
+
+      window.addEventListener('pointerup', () => {
+        if (isPanning) {
+          isPanning = false;
+          viewport.classList.remove('panning');
+        }
+      });
+
+      viewport.addEventListener('wheel', (e) => {
+        const scrollable = e.target.closest('.custom-scroll');
+        if (scrollable && scrollable.scrollHeight > scrollable.clientHeight) {
+          return;
+        }
+        e.preventDefault();
+        const zoomFactor = e.deltaY < 0 ? 1.08 : 0.92;
+        const newScale = Math.min(2.5, Math.max(0.25, state.scale * zoomFactor));
+
+        const rect = viewport.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+
+        state.panX = mouseX - ((mouseX - state.panX) / state.scale) * newScale;
+        state.panY = mouseY - ((mouseY - state.panY) / state.scale) * newScale;
+        state.scale = newScale;
+
+        updateWorldTransform();
+      }, { passive: false });
+    }
+
+    function zoomBy(delta) {
+      const newScale = Math.min(2.5, Math.max(0.25, +(state.scale + delta).toFixed(2)));
+      const cx = window.innerWidth / 2;
+      const cy = window.innerHeight / 2;
+      state.panX = cx - ((cx - state.panX) / state.scale) * newScale;
+      state.panY = cy - ((cy - state.panY) / state.scale) * newScale;
+      state.scale = newScale;
+      updateWorldTransform();
+    }
+
+    function resetView() {
+      state.scale = 1;
+      updateWorldTransform();
+    }
+
+    function centerOnCards() {
+      const cards = Object.values(state.cards);
+      if (cards.length === 0) {
+        state.panX = 0;
+        state.panY = 0;
+        state.scale = 1;
+        updateWorldTransform();
+        return;
+      }
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      cards.forEach(c => {
+        minX = Math.min(minX, c.x);
+        minY = Math.min(minY, c.y);
+        maxX = Math.max(maxX, c.x + (c.width || 280));
+        maxY = Math.max(maxY, c.y + (c.height || 220));
+      });
+
+      const contentCenterX = (minX + maxX) / 2;
+      const contentCenterY = (minY + maxY) / 2;
+
+      state.scale = 1;
+      state.panX = window.innerWidth / 2 - contentCenterX;
+      state.panY = window.innerHeight / 2 - contentCenterY;
+      updateWorldTransform();
+    }
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      localStorage.setItem('anotacoes_theme', isDark ? 'dark' : 'light');
+      updateThemeIcons(isDark);
+      renderAllCards();
+      renderConnections();
+    }
+
+    function updateThemeIcons(isDark) {
+      document.getElementById('icon-sun').classList.toggle('hidden', !isDark);
+      document.getElementById('icon-moon').classList.toggle('hidden', isDark);
+    }
+
+    /**
+     * ============================================================================
+     * 12. UTILITÁRIOS (TOAST, MODAL DE CONFIRMAÇÃO, DEBOUNCE, ESCAPE HTML)
+     * ============================================================================
+     */
+    function showToast(message) {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'px-4 py-2 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-semibold shadow-xl border border-zinc-700 dark:border-zinc-200 transition-opacity duration-300';
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 2600);
+    }
+
+    let confirmCallback = null;
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmCallback = onConfirm;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+      if (confirmCallback) confirmCallback();
+      closeConfirmModal();
+    });
+
+    function debounce(fn, delay) {
+      let timer = null;
+      return function (...args) {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn.apply(this, args), delay);
+      };
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeAllFloatingPopovers();
+        toggleConnectMode(false);
+        closeConfirmModal();
+        closeBulkListModal();
+        closeImageModal();
+      }
+    });
+
+    window.onload = function () {
+      const savedTheme = localStorage.getItem('anotacoes_theme');
+      const isDark = savedTheme ? savedTheme === 'dark' : true;
+      document.documentElement.classList.toggle('dark', isDark);
+      updateThemeIcons(isDark);
+
+      state.panX = 0;
+      state.panY = 0;
+      updateWorldTransform();
+      setupCanvasPanAndZoom();
+      initFirebase();
+    };
+  </script>
+</body>
+</html>
