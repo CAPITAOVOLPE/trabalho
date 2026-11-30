@@ -270,6 +270,54 @@
 </head>
 <body class="bg-[#07080c] text-zinc-100 dark:bg-[#07080c] dark:text-zinc-100">
 
+  <!-- TELA DE BLOQUEIO POR SENHA (facilit2026) -->
+  <div id="auth-gate" class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#07080c]/95 backdrop-blur-xl">
+    <div id="auth-card" class="w-full max-w-sm rounded-2xl bg-zinc-950 border border-red-950/80 p-6 shadow-2xl text-zinc-100">
+      <div class="flex items-center justify-between mb-4">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#7f1d1d]/25 text-red-300 border border-red-800/50">
+          <span>🔒</span>
+          <span>Acesso Restrito</span>
+        </span>
+        <span class="text-[11px] text-zinc-400 font-medium">Tempo Real</span>
+      </div>
+
+      <h2 class="text-xl font-bold tracking-tight text-white">ANOTAÇÕES</h2>
+      <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+        Digite a senha da equipe para liberar o quadro colaborativo em tempo real.
+      </p>
+
+      <form id="auth-form" class="mt-4 space-y-3" onsubmit="handleAuthSubmit(event)">
+        <div class="relative">
+          <input
+            id="auth-password-input"
+            type="password"
+            placeholder="Digite a senha..."
+            autocomplete="current-password"
+            required
+            class="card-editable w-full rounded-xl px-3.5 py-2.5 pr-10 text-sm bg-zinc-900 text-white border border-zinc-800 focus:outline-none focus:ring-2 focus:ring-[#991b1b] focus:border-red-700"
+          />
+          <button
+            type="button"
+            onclick="toggleAuthPasswordVisibility()"
+            title="Mostrar ou ocultar senha"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-zinc-400 hover:text-white px-1 py-0.5"
+          >
+            👁️
+          </button>
+        </div>
+
+        <p id="auth-error-msg" class="hidden text-xs font-medium text-rose-400"></p>
+
+        <button
+          type="submit"
+          class="w-full py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#7f1d1d] to-[#991b1b] hover:from-[#991b1b] hover:to-red-700 text-white shadow-lg transition active:scale-[0.99]"
+        >
+          Desbloquear Quadro
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- BARRA SUPERIOR FLUTUANTE -->
   <header class="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[96%] max-w-6xl pointer-events-none">
     <div class="pointer-events-auto flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-white/95 dark:bg-zinc-950/90 backdrop-blur-xl border border-zinc-200/80 dark:border-red-950/80 shadow-2xl">
@@ -351,6 +399,10 @@
           <svg id="icon-moon" class="w-4 h-4 hidden text-zinc-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
           </svg>
+        </button>
+
+        <button onclick="lockBoard()" class="px-2.5 py-2 rounded-xl text-xs font-semibold bg-zinc-100 hover:bg-rose-500/20 dark:bg-zinc-900 dark:hover:bg-rose-950/60 text-zinc-700 dark:text-rose-300 border border-zinc-200 dark:border-zinc-800 transition" title="Bloquear tela com senha">
+          🔒
         </button>
       </div>
     </div>
@@ -493,6 +545,80 @@
 
     const SESSION_ID = 'user_' + Math.random().toString(36).substring(2, 10);
     const LOCAL_STORAGE_KEY = 'anotacoes_board_backup_v2';
+    const AUTH_STORAGE_KEY = 'anotacoes_unlocked_facilit2026';
+    const REQUIRED_BOARD_PASSWORD = 'facilit2026';
+    let boardInitialized = false;
+
+    function isBoardUnlocked() {
+      try {
+        return localStorage.getItem(AUTH_STORAGE_KEY) === 'true';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function applyAuthGateState() {
+      const gate = document.getElementById('auth-gate');
+      const input = document.getElementById('auth-password-input');
+      if (isBoardUnlocked()) {
+        gate.classList.add('hidden');
+        if (!boardInitialized) {
+          boardInitialized = true;
+          initFirebase();
+        }
+      } else {
+        gate.classList.remove('hidden');
+        if (input) {
+          input.value = '';
+          setTimeout(() => input.focus(), 60);
+        }
+      }
+    }
+
+    function toggleAuthPasswordVisibility() {
+      const input = document.getElementById('auth-password-input');
+      if (!input) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+    }
+
+    function handleAuthSubmit(event) {
+      event.preventDefault();
+      const input = document.getElementById('auth-password-input');
+      const errorMsg = document.getElementById('auth-error-msg');
+      const card = document.getElementById('auth-card');
+      const typed = (input ? input.value : '').trim();
+
+      if (typed === REQUIRED_BOARD_PASSWORD) {
+        try {
+          localStorage.setItem(AUTH_STORAGE_KEY, 'true');
+        } catch (e) {}
+        if (errorMsg) errorMsg.classList.add('hidden');
+        applyAuthGateState();
+        showToast('Acesso liberado! Quadro conectado.');
+      } else {
+        if (errorMsg) {
+          errorMsg.textContent = 'Senha incorreta. Tente novamente.';
+          errorMsg.classList.remove('hidden');
+        }
+        if (card) {
+          card.classList.remove('card-enter');
+          void card.offsetWidth;
+          card.classList.add('card-enter');
+        }
+        if (input) {
+          input.select();
+          input.focus();
+        }
+      }
+    }
+
+    function lockBoard() {
+      try {
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      } catch (e) {}
+      closeAllFloatingPopovers();
+      applyAuthGateState();
+    }
 
     /**
      * ============================================================================
@@ -593,6 +719,7 @@
      * ============================================================================
      */
     function initFirebase() {
+      if (!isBoardUnlocked()) return;
       try {
         if (!firebase.apps.length) {
           firebase.initializeApp(firebaseConfig);
@@ -2177,7 +2304,7 @@
       state.panY = 0;
       updateWorldTransform();
       setupCanvasPanAndZoom();
-      initFirebase();
+      applyAuthGateState();
     };
   </script>
 </body>
