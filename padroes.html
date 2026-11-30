@@ -14,7 +14,8 @@
         }
         /* Barra de rolagem discreta */
         ::-webkit-scrollbar {
-            width: 8px;
+            width: 6px;
+            height: 6px;
         }
         ::-webkit-scrollbar-track {
             background: #0a0a0a;
@@ -26,12 +27,20 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #404040;
         }
+        /* Oculta scrollbar na barra horizontal de categorias mantendo o scroll funcional */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
     </style>
 </head>
-<body class="bg-black text-gray-200 min-h-screen flex flex-col items-center p-4 sm:p-8 selection:bg-emerald-500 selection:text-black">
+<body class="bg-black text-gray-200 min-h-screen flex flex-col items-center p-4 sm:p-6 selection:bg-emerald-500 selection:text-black">
 
-    <!-- Container Principal -->
-    <div class="w-full max-w-3xl flex flex-col gap-6">
+    <!-- Container Principal Expandido -->
+    <div class="w-full max-w-7xl flex flex-col gap-5">
         
         <!-- Cabeçalho -->
         <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-neutral-800 pb-4">
@@ -41,7 +50,7 @@
                     Mensagens Rápidas • Sigma Cloud
                 </h1>
                 <p class="text-xs sm:text-sm text-neutral-400 mt-1">
-                    Digite para filtrar e clique na mensagem para copiar automaticamente.
+                    Pesquise no centro, navegue por categorias no topo e copie com um clique.
                 </p>
             </div>
             <div id="statusBadge" class="text-xs px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-400 self-start sm:self-auto flex items-center gap-2">
@@ -50,64 +59,132 @@
             </div>
         </header>
 
-        <!-- Barra de Pesquisa e Botões de Ação (T e E) -->
-        <div class="sticky top-4 z-20 bg-black/90 backdrop-blur-md pt-1 pb-2">
-            <div class="flex items-stretch gap-2 sm:gap-3">
-                <!-- Campo de Texto -->
-                <div class="relative flex-1">
-                    <input 
-                        type="text" 
-                        id="searchInput" 
-                        placeholder="Pesquisar ou digitar nova mensagem..." 
-                        autocomplete="off"
-                        class="w-full h-14 pl-4 pr-10 bg-neutral-900 border border-neutral-700 rounded-xl text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-base"
-                    >
-                    <!-- Botão X para limpar texto rapidamente -->
+        <!-- Barra Superior de 10 Categorias -->
+        <nav aria-label="Categorias de mensagens" class="w-full">
+            <div id="categoriesBar" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                <!-- Botões das 10 categorias injetados via JS -->
+            </div>
+        </nav>
+
+        <!-- Área de Trabalho: Pesquisa Principal (Centro) + Painel de Categoria (Lateral Direita) -->
+        <div class="flex flex-col lg:flex-row items-start justify-center gap-6 w-full">
+            
+            <!-- Coluna Principal (Pesquisa e Lista Geral no Meio) -->
+            <div id="mainColumn" class="w-full max-w-3xl mx-auto flex flex-col gap-5 transition-all duration-300">
+                
+                <!-- Barra de Pesquisa e Botões de Ação (T, E, C) -->
+                <div class="sticky top-4 z-20 bg-black/90 backdrop-blur-md pt-1 pb-2">
+                    <div class="flex items-stretch gap-2 sm:gap-2.5">
+                        <!-- Campo de Texto -->
+                        <div class="relative flex-1">
+                            <input 
+                                type="text" 
+                                id="searchInput" 
+                                placeholder="Pesquisar ou digitar nova mensagem..." 
+                                autocomplete="off"
+                                class="w-full h-14 pl-4 pr-10 bg-neutral-900 border border-neutral-700 rounded-xl text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-base"
+                            >
+                            <!-- Botão X para limpar texto rapidamente -->
+                            <button 
+                                id="clearInputBtn" 
+                                title="Limpar campo"
+                                class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white p-1.5 rounded-lg transition-colors"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <!-- Botão T = Excluir Frase -->
+                        <button 
+                            id="btnDelete" 
+                            title="Excluir frase digitada (ou correspondente)"
+                            class="w-13 sm:w-14 h-14 px-2 flex flex-col items-center justify-center bg-neutral-900 hover:bg-red-950/60 active:scale-95 text-red-500 border border-neutral-700 hover:border-red-500/50 rounded-xl font-bold text-lg transition-all cursor-pointer select-none shadow-lg"
+                        >
+                            <span>T</span>
+                            <span class="text-[9px] font-normal uppercase tracking-wider text-red-400/80 -mt-1">Excluir</span>
+                        </button>
+
+                        <!-- Botão E = Adicionar Frase Geral -->
+                        <button 
+                            id="btnAdd" 
+                            title="Adicionar frase ao banco de dados (categorização automática)"
+                            class="w-13 sm:w-14 h-14 px-2 flex flex-col items-center justify-center bg-neutral-900 hover:bg-emerald-950/60 active:scale-95 text-emerald-500 border border-neutral-700 hover:border-emerald-500/50 rounded-xl font-bold text-lg transition-all cursor-pointer select-none shadow-lg"
+                        >
+                            <span>E</span>
+                            <span class="text-[9px] font-normal uppercase tracking-wider text-emerald-400/80 -mt-1">Add</span>
+                        </button>
+
+                        <!-- Botão C = Adicionar Frase em uma Categoria Específica -->
+                        <div class="relative">
+                            <button 
+                                id="btnCategoryAdd" 
+                                title="Escolher categoria para salvar a frase digitada"
+                                class="w-13 sm:w-14 h-14 px-2 flex flex-col items-center justify-center bg-neutral-900 hover:bg-sky-950/60 active:scale-95 text-sky-400 border border-neutral-700 hover:border-sky-500/50 rounded-xl font-bold text-lg transition-all cursor-pointer select-none shadow-lg"
+                            >
+                                <span>C</span>
+                                <span class="text-[9px] font-normal uppercase tracking-wider text-sky-400/80 -mt-1">Categ.</span>
+                            </button>
+
+                            <!-- Menu Flutuante do Botão C -->
+                            <div 
+                                id="categoryPickerDropdown" 
+                                class="hidden absolute right-0 mt-2 w-60 bg-neutral-900 border border-neutral-700 rounded-xl shadow-2xl p-2 z-40"
+                            >
+                                <div class="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 border-b border-neutral-800 mb-1">
+                                    Salvar frase na categoria:
+                                </div>
+                                <div id="categoryPickerList" class="flex flex-col gap-1 max-h-72 overflow-y-auto">
+                                    <!-- Opções de categoria para salvar via botão C -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Dica rápida / contador -->
+                    <div class="flex justify-between items-center mt-2 px-1 text-xs text-neutral-500">
+                        <span>Clique em qualquer card para copiar</span>
+                        <span id="counterText">0 mensagens</span>
+                    </div>
+                </div>
+
+                <!-- Lista Principal de Mensagens -->
+                <main id="messagesContainer" class="flex flex-col gap-2.5 pb-12">
+                    <div class="text-center py-12 text-neutral-600 text-sm">
+                        Carregando mensagens do banco de dados...
+                    </div>
+                </main>
+            </div>
+
+            <!-- Painel Lateral Direito (Frases da Categoria Selecionada) -->
+            <aside 
+                id="categorySidebar" 
+                class="hidden w-full lg:w-[400px] xl:w-[440px] shrink-0 lg:sticky lg:top-6 bg-neutral-950 border border-neutral-800 rounded-2xl p-4 shadow-2xl flex-col gap-3 max-h-[calc(100vh-3rem)]"
+            >
+                <!-- Cabeçalho do Painel Lateral -->
+                <div class="flex items-center justify-between border-b border-neutral-800 pb-3">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="sidebarCategoryIcon" class="text-lg">📁</span>
+                        <div class="truncate">
+                            <h2 id="sidebarCategoryTitle" class="font-bold text-white text-base truncate">Categoria</h2>
+                            <p id="sidebarCategorySubtitle" class="text-[11px] text-neutral-400 truncate">Frases filtradas</p>
+                        </div>
+                    </div>
                     <button 
-                        id="clearInputBtn" 
-                        title="Limpar campo"
-                        class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white p-1.5 rounded-lg transition-colors"
+                        id="closeSidebarBtn" 
+                        title="Fechar painel da categoria"
+                        class="text-neutral-400 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer"
                     >
-                        ✕
+                        Fechar ✕
                     </button>
                 </div>
 
-                <!-- Botão T = Excluir Frase -->
-                <button 
-                    id="btnDelete" 
-                    title="Excluir frase digitada (ou correspondente)"
-                    class="w-14 h-14 flex flex-col items-center justify-center bg-neutral-900 hover:bg-red-950/60 active:scale-95 text-red-500 border border-neutral-700 hover:border-red-500/50 rounded-xl font-bold text-lg transition-all cursor-pointer select-none shadow-lg"
-                >
-                    <span>T</span>
-                    <span class="text-[9px] font-normal uppercase tracking-wider text-red-400/80 -mt-1">Excluir</span>
-                </button>
+                <!-- Lista de Mensagens da Categoria -->
+                <div id="sidebarMessagesList" class="flex flex-col gap-2 overflow-y-auto pr-1 flex-1">
+                    <!-- Cards da categoria selecionada -->
+                </div>
+            </aside>
 
-                <!-- Botão E = Adicionar Frase -->
-                <button 
-                    id="btnAdd" 
-                    title="Adicionar frase ao banco de dados"
-                    class="w-14 h-14 flex flex-col items-center justify-center bg-neutral-900 hover:bg-emerald-950/60 active:scale-95 text-emerald-500 border border-neutral-700 hover:border-emerald-500/50 rounded-xl font-bold text-lg transition-all cursor-pointer select-none shadow-lg"
-                >
-                    <span>E</span>
-                    <span class="text-[9px] font-normal uppercase tracking-wider text-emerald-400/80 -mt-1">Add</span>
-                </button>
-            </div>
-
-            <!-- Dica rápida de atalhos / contador -->
-            <div class="flex justify-between items-center mt-2 px-1 text-xs text-neutral-500">
-                <span>Clique em qualquer card abaixo para copiar</span>
-                <span id="counterText">0 mensagens</span>
-            </div>
         </div>
-
-        <!-- Lista de Mensagens -->
-        <main id="messagesContainer" class="flex flex-col gap-2.5 pb-12">
-            <!-- Os cards serão inseridos aqui via JavaScript -->
-            <div class="text-center py-12 text-neutral-600 text-sm">
-                Carregando mensagens do banco de dados...
-            </div>
-        </main>
-
     </div>
 
     <!-- Notificação Flutuante (Toast) -->
@@ -119,10 +196,10 @@
     <!-- Script Firebase e Lógica da Aplicação -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, deleteDoc, updateDoc, doc, onSnapshot, increment } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // Configuração do Firebase fornecida pelo usuário
+        // Configuração do Firebase
         const firebaseConfig = {
             apiKey: "AIzaSyBLZ-lOJ9V750N_hFPEFBWEwd0xXVzGKSs",
             authDomain: "nord-dba5d.firebaseapp.com",
@@ -133,73 +210,181 @@
             appId: "1:473231525493:web:2def50deed039d6eea5a3c"
         };
 
-        // Inicializa Firebase
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
 
-        // Referência da coleção no Firestore
-        // Usando caminho compatível com regras padrão e estrutura organizada
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'nord-dba5d';
         const messagesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'mensagens_sigma');
 
-        // Estado da aplicação
-        let allMessages = []; // Armazena { id, text, createdAt }
-        let currentUser = null;
-        let toastTimeout = null;
-        let isSeedingDefaults = false;
-
-        // Lista de mensagens padrão do Sigma Cloud
-        const DEFAULT_MESSAGES = [
-            "Verificado nas imagens que os portões estão fechados e operando dentro da normalidade.",
-            "Verificado nas imagens que o porteiro está no local.",
-            "Verificado que a porta de pedestre está aberta, portão da garagem fechada de acordo com protocolo.",
-            "Verificado que conexão do cliente é por linha telefônica. Sem comunicação.",
-            "Verificado que conexão do cliente é por GPRS e esta oscilando.",
-            "Verificado que houve disparo em zona aberta, zona foi inibida.",
-            "Verificado que esta havendo oscilação na conexão com a internet. A central de alarmes está online e funcionando normalmente.",
-            "Verificado que a conexão foi restaurada após oscilação.",
-            "Verificado que a internet foi restaurada após oscilação.",
-            "Verificado que a central de alarme está comunicando normalmente.",
-            "Verificado no sistema que o alarme foi DESARMADO PELO USUARIO",
-            "Verificado pelo sistema que foi a RESTAURAÇÃO ALARME FURTO",
-            "Foi verificado por câmeras de monitoramento que tem funcionários no local.",
-            "Após verificação por meio do sistema de monitoramento por câmeras, não foram identificadas anormalidades no local.",
-            "Verificado pelo sistema que houve a restauração do alarme e está comunicando normalmente.",
-            "Verificado zona com disparos recorrentes. Realizado desarme e arme, inibido zona 14. Sem imagens de câmera no local.",
-            "Verificado zona com disparos recorrentes. Realizado desarme e arme. Pelas imagens não foram identificadas anormalidades no local.",
-            "Verificado pelo sistema que houve a restauração do alarme. Realizado desarme e arme. Pelas imagens não foram identificadas anormalidades no local.",
-            "Sistema reportando restauração de energia. A central de alarmes está online e funcionando normalmente.",
-            "Sistema reportando restauração após falha de energia. A central de alarmes está online e funcionando normalmente.",
-            "Sistema reportando falha na bateria.",
-            "Sistema reportando restauração da bateria.",
-            "Sistema reportando bateria baixa.",
-            "Sistema reportando falha no sensor.",
-            "Sistema reportando restauração do sensor.",
-            "Verificado, restauração de \"Alarme-Falha Supervisão Em Sensor\""
+        // Definição das 10 Categorias (1 automática de Mais Usadas + 9 temáticas para monitoramento/operação Sigma)
+        const CATEGORIES = [
+            { id: 'mais_usadas', name: 'Mais Usadas', icon: '🔥', keywords: [] },
+            { id: 'alarme', name: 'Alarme', icon: '🚨', keywords: ['alarme', 'disparo', 'zona', 'sensor', 'sirene', 'central', 'violacao', 'violado', 'panico', 'invasao', 'setor', 'particao', 'arrombamento', 'tamper', 'furto', 'restauracao'] },
+            { id: 'comunicacao', name: 'Comunicação', icon: '📡', keywords: ['comunicacao', 'falha', 'offline', 'online', 'rede', 'internet', 'sinal', 'gprs', 'chip', 'conexao', 'link', 'ping', 'perda', 'restabelecido', 'queda', 'linha telefonica', 'auto teste'] },
+            { id: 'energia', name: 'Energia / Bateria', icon: '🔋', keywords: ['energia', 'bateria', 'ac', 'eletrica', 'luz', 'nobreak', 'fonte', 'tensao', 'queda de energia', 'baixa', 'descarregada'] },
+            { id: 'arme_desarme', name: 'Arme / Desarme', icon: '🔐', keywords: ['arme', 'desarme', 'armado', 'desarmado', 'ativacao', 'desativacao', 'usuario', 'horario', 'fora de horario', 'abertura', 'fechamento', 'senha', 'residencia'] },
+            { id: 'cftv', name: 'CFTV / Câmeras', icon: '📹', keywords: ['camera', 'cameras', 'cftv', 'dvr', 'nvr', 'imagem', 'imagens', 'video', 'gravacao', 'hd', 'visualizacao', 'sem imagem', 'perda de video', 'portoes', 'portao', 'porteiro'] },
+            { id: 'ronda', name: 'Ronda / Tático', icon: '🚓', keywords: ['ronda', 'tatico', 'apoio', 'viatura', 'deslocamento', 'verificacao', 'agente', 'equipe', 'fiscal', 'patrulha', 'vigia', 'rpx'] },
+            { id: 'contato', name: 'Contato / Cliente', icon: '📞', keywords: ['contato', 'cliente', 'telefone', 'ligacao', 'chamada', 'responsavel', 'atendeu', 'nao atende', 'caixa postal', 'whatsapp', 'informado', 'ciente', 'retorno', 'base', 'ambrosio', 'edvaldo'] },
+            { id: 'manutencao', name: 'Manutenção / O.S.', icon: '🛠️', keywords: ['manutencao', 'tecnico', 'os', 'ordem de servico', 'reparo', 'visita', 'defeito', 'troca', 'equipamento', 'agendado', 'suporte', 'teste'] },
+            { id: 'geral', name: 'Geral / Outros', icon: '📋', keywords: [] }
         ];
 
+        // Banco inicial de frases padrão da operação Sigma Cloud
+        const INITIAL_SEED_MESSAGES = [
+            // Monitoramento por Câmeras / Portões
+            { text: "Após verificação por meio do sistema de monitoramento por câmeras, não foram identificadas anormalidades no local, encontrando-se a situação dentro da normalidade.", category: "cftv" },
+            { text: "Após verificação por meio do sistema de monitoramento por câmeras, todas as portas e portões se encontram fechadas, sem anormalidades.", category: "cftv" },
+            { text: "Verificado nas imagens que os portões estão fechados e operando dentro da normalidade.", category: "cftv" },
+            { text: "Verificado nas imagens que o porteiro está no local.", category: "cftv" },
+            { text: "Verificado que a porta de pedestre está aberta, portão da garagem fechada de acordo com protocolo.", category: "cftv" },
+            { text: "Foi verificado por câmeras de monitoramento que tem funcionários no local.", category: "cftv" },
+            { text: "Após verificação por meio do sistema de monitoramento por câmeras, não foram identificadas anormalidades no local.", category: "cftv" },
+
+            // Conexão e Rede / Comunicação
+            { text: "Sistema reportando central de alarmes sem comunicação. Após verificação no sistema, foi constatado que a conexão GPRS está oscilando.", category: "comunicacao" },
+            { text: "Após verificação no próprio painel do cliente, foi constatado que o sistema está operando normalmente, sem nenhuma anormalidade.", category: "comunicacao" },
+            { text: "Após verificação, foi constatado que houve uma oscilação na conexão com a internet. No entanto, os acionamentos estão operando normalmente.", category: "comunicacao" },
+            { text: "Conforme consta no painel, conexão do cliente é por linha telefônica.", category: "comunicacao" },
+            { text: "Após verificação pelo próprio painel de controle do cliente, foi constatado que o cliente está sem comunicação por linha telefônica.", category: "comunicacao" },
+            { text: "Após verificação no sistema, foi constatado que a conexão GPRS está oscilando. Foi verificado pelo painel do cliente que o sistema está comunicando normalmente.", category: "comunicacao" },
+            { text: "Após verificação, constatamos que o cliente possui conexão por linha telefônica.", category: "comunicacao" },
+            { text: "Após verificação pelo próprio painel de conexão do cliente, foi constatado que a central está sem comunicação. Já existe uma ordem de serviço aberta para manutenção.", category: "comunicacao" },
+            { text: "Verificado que conexão do cliente é por linha telefônica. Sem comunicação.", category: "comunicacao" },
+            { text: "Verificado que conexão do cliente é por GPRS e esta oscilando.", category: "comunicacao" },
+            { text: "Verificado que esta havendo oscilação na conexão com a internet. A central de alarmes está online e funcionando normalmente.", category: "comunicacao" },
+            { text: "Verificado que a conexão foi restaurada após oscilação.", category: "comunicacao" },
+            { text: "Verificado que a internet foi restaurada após oscilação.", category: "comunicacao" },
+            { text: "Verificado que a central de alarme está comunicando normalmente.", category: "comunicacao" },
+            { text: "Após verificação no painel do cliente, foi identificado que o sistema está operando normalmente, sem anormalidades.", category: "comunicacao" },
+            { text: "Verificado por comando que central de alarmes está comunicando normalmente, mesmo com mensagem de \"falha na comunicação\".", category: "comunicacao" },
+
+            // Alarme / Sensor / Pânico / Restauração
+            { text: "Em verificação pelo painel de ocorrências e acionamentos, foi constatado que os diversos disparos de pânico ocorreram após a utilização pelo(a) morador(a).", category: "alarme" },
+            { text: "Após verificação pela timeline, constatamos que houve uma restauração no alarme de furto.", category: "alarme" },
+            { text: "Após verificação no próprio painel do cliente, foi constatado que o sistema está operando normalmente e que todas as portas e portões estão fechados, sem nenhuma anormalidade.", category: "alarme" },
+            { text: "O disparo se deu apos o arme de __, possivelmente ele(a) ainda estava proximo de alguma zona antes de sair. Verificado que esta tudo dentro da normalidade no local.", category: "alarme" },
+            { text: "Após verificação das ocorrências, foi constatado que o acionamento foi realizado por __.", category: "alarme" },
+            { text: "Sistema reportando uma restauração em", category: "alarme" },
+            { text: "Após verificação pelo histórico de eventos recentes, constatamos que esta zona esta aberta e disparando com uma certa frequência. Foi efetuado o desarme e arme e também inibição da zona citada.", category: "alarme" },
+            { text: "Verificado que houve disparo em zona aberta, zona foi inibida.", category: "alarme" },
+            { text: "Verificado pelo sistema que foi a RESTAURAÇÃO ALARME FURTO.", category: "alarme" },
+            { text: "Verificado pelo sistema que houve a restauração do alarme e está comunicando normalmente.", category: "alarme" },
+            { text: "Verificado zona com disparos recorrentes. Realizado desarme e arme, inibido zona 14. Sem imagens de câmera no local.", category: "alarme" },
+            { text: "Verificado zona com disparos recorrentes. Realizado desarme e arme. Pelas imagens não foram identificadas anormalidades no local.", category: "alarme" },
+            { text: "Verificado pelo sistema que houve a restauração do alarme. Realizado desarme e arme. Pelas imagens não foram identificadas anormalidades no local.", category: "alarme" },
+            { text: "Sistema reportando falha no sensor.", category: "alarme" },
+            { text: "Sistema reportando restauração do sensor.", category: "alarme" },
+            { text: "Verificado, restauração de \"Alarme-Falha Supervisão Em Sensor\".", category: "alarme" },
+
+            // Arme / Desarme
+            { text: "Após verificação, foi constatado que o alarme foi armado pelo usuário.", category: "arme_desarme" },
+            { text: "Após verificação, foi constatado que o alarme foi desarmado pelo usuário.", category: "arme_desarme" },
+            { text: "De acordo com a tabela de horários do cliente, foi efetuado o arme remoto.", category: "arme_desarme" },
+            { text: "Após verificação, constatamos que esta unidade se trata de uma residência. O arme e o desarme do sistema ficam sob responsabilidade dos próprios moradores.", category: "arme_desarme" },
+            { text: "Esta unidade tem pessoas trabalhando neste momento durante todo o período.", category: "arme_desarme" },
+            { text: "Verificado no sistema que o alarme foi DESARMADO PELO USUARIO.", category: "arme_desarme" },
+            { text: "Realizado o arme remoto devido a ausência de movimentação no local.", category: "arme_desarme" },
+
+            // Energia / Bateria
+            { text: "Sistema reportando restauração de energia. A central de alarmes está online e funcionando normalmente.", category: "energia" },
+            { text: "Sistema reportando restauração após falha de energia. A central de alarmes está online e funcionando normalmente.", category: "energia" },
+            { text: "Sistema reportando falha na bateria.", category: "energia" },
+            { text: "Sistema reportando restauração da bateria.", category: "energia" },
+            { text: "Sistema reportando bateria baixa.", category: "energia" },
+
+            // Manutenção / O.S.
+            { text: "Após verificação, foi constatado que existe uma ordem de serviço aberta.", category: "manutencao" },
+
+            // Contato / Cliente
+            { text: "Após verificação, foi constatado que houve uma tentativa de contato com a base, possivelmente os operadores estavam em atendimento.", category: "contato" },
+            { text: "Esta conta pertence a um cliente do grupo Ambrósio, o sr Edvaldo esta ciente do evento.", category: "contato" },
+
+            // Ronda / Tático
+            { text: "Esta unidade conta com vigia noturno.", category: "ronda" },
+            { text: "Evento já informado no grupo da RPX.", category: "ronda" },
+
+            // Geral / Outros
+            { text: "Após verificação constatamos que esse evento acontece com uma certa frequência neste mesmo horário.", category: "geral" }
+        ];
+
+        // Estado da aplicação
+        let allMessages = [];
+        let selectedCategoryId = null; // null = painel lateral fechado
+        let toastTimeout = null;
+        let hasCheckedSeed = false;
+
         // Elementos do DOM
+        const categoriesBar = document.getElementById('categoriesBar');
+        const mainColumn = document.getElementById('mainColumn');
+        const categorySidebar = document.getElementById('categorySidebar');
+        const sidebarCategoryIcon = document.getElementById('sidebarCategoryIcon');
+        const sidebarCategoryTitle = document.getElementById('sidebarCategoryTitle');
+        const sidebarCategorySubtitle = document.getElementById('sidebarCategorySubtitle');
+        const sidebarMessagesList = document.getElementById('sidebarMessagesList');
+        const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+
         const searchInput = document.getElementById('searchInput');
         const clearInputBtn = document.getElementById('clearInputBtn');
         const btnAdd = document.getElementById('btnAdd');
         const btnDelete = document.getElementById('btnDelete');
+        const btnCategoryAdd = document.getElementById('btnCategoryAdd');
+        const categoryPickerDropdown = document.getElementById('categoryPickerDropdown');
+        const categoryPickerList = document.getElementById('categoryPickerList');
+
         const messagesContainer = document.getElementById('messagesContainer');
         const counterText = document.getElementById('counterText');
         const statusDot = document.getElementById('statusDot');
         const statusText = document.getElementById('statusText');
 
-        // Função para mostrar notificações visuais (substitui alert)
+        // Normalização de texto (sem acentos, minúsculo)
+        function normalizeText(str) {
+            return (str || '')
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .trim();
+        }
+
+        // Classifica automaticamente uma frase existente ou nova lendo seu conteúdo
+        function detectCategoryFromText(text) {
+            const norm = normalizeText(text);
+            let bestCategory = 'geral';
+            let maxScore = 0;
+
+            for (const cat of CATEGORIES) {
+                if (cat.id === 'mais_usadas' || cat.id === 'geral') continue;
+                let score = 0;
+                for (const kw of cat.keywords) {
+                    if (norm.includes(normalizeText(kw))) {
+                        score += 1;
+                    }
+                }
+                if (score > maxScore) {
+                    maxScore = score;
+                    bestCategory = cat.id;
+                }
+            }
+            return bestCategory;
+        }
+
+        // Obtém a categoria efetiva da mensagem (salva manualmente ou detectada pelo texto)
+        function getMessageCategory(item) {
+            if (item.category && CATEGORIES.some(c => c.id === item.category && c.id !== 'mais_usadas')) {
+                return item.category;
+            }
+            return detectCategoryFromText(item.text);
+        }
+
+        // Notificação Toast
         function showToast(message, type = 'success') {
             const toast = document.getElementById('toast');
             const toastIcon = document.getElementById('toastIcon');
             const toastMessage = document.getElementById('toastMessage');
 
             clearTimeout(toastTimeout);
-
             toastMessage.textContent = message;
-            
-            // Reseta classes de cor
             toast.className = "fixed bottom-6 left-1/2 -translate-x-1/2 transition-all duration-300 z-50 px-5 py-3 rounded-xl font-medium text-sm shadow-2xl flex items-center gap-2.5 border";
 
             if (type === 'success') {
@@ -211,102 +396,26 @@
             } else if (type === 'warning') {
                 toast.classList.add('bg-neutral-900', 'text-amber-400', 'border-amber-500/40');
                 toastIcon.textContent = '⚠';
+            } else if (type === 'info') {
+                toast.classList.add('bg-neutral-900', 'text-sky-400', 'border-sky-500/40');
+                toastIcon.textContent = '📁';
             }
 
-            // Exibe
             requestAnimationFrame(() => {
                 toast.classList.remove('translate-y-20', 'opacity-0');
                 toast.classList.add('translate-y-0', 'opacity-100');
             });
 
-            // Oculta após 2.5 segundos
             toastTimeout = setTimeout(() => {
                 toast.classList.remove('translate-y-0', 'opacity-100');
                 toast.classList.add('translate-y-20', 'opacity-0');
             }, 2500);
         }
 
-        // Função para normalizar texto (remove acentos e deixa minúsculo para busca inteligente)
-        function normalizeText(str) {
-            return str
-                .toLowerCase()
-                .normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "")
-                .trim();
-        }
-
-        // Destaca os termos pesquisados dentro do texto da mensagem
-        function highlightMatches(originalText, queryWords) {
-            if (!queryWords || queryWords.length === 0) {
-                const span = document.createElement('span');
-                span.textContent = originalText;
-                return span;
-            }
-
-            // Mapeia cada caractere do texto original para sua versão normalizada
-            const normChars = [];
-            const origIndices = [];
-            for (let i = 0; i < originalText.length; i++) {
-                const normChar = originalText[i].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-                for (let c of normChar) {
-                    normChars.push(c);
-                    origIndices.push(i);
-                }
-            }
-            const normFull = normChars.join('');
-            const highlightMask = new Array(originalText.length).fill(false);
-
-            queryWords.forEach(word => {
-                if (!word) return;
-                let startIndex = 0;
-                while ((startIndex = normFull.indexOf(word, startIndex)) !== -1) {
-                    for (let k = startIndex; k < startIndex + word.length; k++) {
-                        highlightMask[origIndices[k]] = true;
-                    }
-                    startIndex += word.length;
-                }
-            });
-
-            const container = document.createElement('span');
-            let currentText = '';
-            let isHighlighted = highlightMask[0] || false;
-
-            for (let i = 0; i < originalText.length; i++) {
-                if (highlightMask[i] === isHighlighted) {
-                    currentText += originalText[i];
-                } else {
-                    if (isHighlighted) {
-                        const mark = document.createElement('mark');
-                        mark.className = "bg-emerald-500/25 text-emerald-300 font-semibold rounded px-0.5";
-                        mark.textContent = currentText;
-                        container.appendChild(mark);
-                    } else {
-                        container.appendChild(document.createTextNode(currentText));
-                    }
-                    currentText = originalText[i];
-                    isHighlighted = highlightMask[i];
-                }
-            }
-
-            if (currentText) {
-                if (isHighlighted) {
-                    const mark = document.createElement('mark');
-                    mark.className = "bg-emerald-500/25 text-emerald-300 font-semibold rounded px-0.5";
-                    mark.textContent = currentText;
-                    container.appendChild(mark);
-                } else {
-                    container.appendChild(document.createTextNode(currentText));
-                }
-            }
-
-            return container;
-        }
-
-        // Função para copiar texto para a área de transferência
-        function copyToClipboard(text, cardElement) {
-            // Usa textarea temporário com execCommand para garantir funcionamento em qualquer navegador/iframe
+        // Copia texto para área de transferência e contabiliza uso para "Mais Usadas"
+        async function copyToClipboard(item, cardElement) {
             const textArea = document.createElement("textarea");
-            textArea.value = text;
+            textArea.value = item.text;
             textArea.style.position = "fixed";
             textArea.style.left = "-9999px";
             document.body.appendChild(textArea);
@@ -317,7 +426,6 @@
                 document.execCommand('copy');
                 showToast('Copiado para colar no Sigma!', 'success');
                 
-                // Feedback visual no card clicado
                 if (cardElement) {
                     cardElement.classList.add('border-emerald-500', 'bg-emerald-950/30');
                     const badge = cardElement.querySelector('.copy-badge');
@@ -335,6 +443,15 @@
                         }
                     }, 900);
                 }
+
+                // Incrementa contador de uso no Firestore (alimenta o Top 10 Mais Usadas)
+                if (item.id) {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'mensagens_sigma', item.id);
+                    updateDoc(docRef, {
+                        usageCount: increment(1),
+                        lastUsedAt: Date.now()
+                    }).catch(err => console.warn("Erro ao registrar uso:", err));
+                }
             } catch (err) {
                 showToast('Erro ao copiar texto.', 'warning');
             }
@@ -342,159 +459,305 @@
             document.body.removeChild(textArea);
         }
 
-        // Renderiza a lista filtrada e ordenada na tela
+        // Renderiza a barra superior com as 10 categorias
+        function renderCategoriesBar() {
+            categoriesBar.innerHTML = '';
+
+            CATEGORIES.forEach(cat => {
+                // Calcula quantidade de itens na categoria
+                let count = 0;
+                if (cat.id === 'mais_usadas') {
+                    count = allMessages.filter(m => (m.usageCount || 0) > 0).slice(0, 10).length;
+                } else {
+                    count = allMessages.filter(m => getMessageCategory(m) === cat.id).length;
+                }
+
+                const isActive = selectedCategoryId === cat.id;
+                const btn = document.createElement('button');
+                btn.className = `shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all cursor-pointer select-none ${
+                    isActive
+                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/60 shadow-md shadow-emerald-950/30'
+                        : 'bg-neutral-900/90 hover:bg-neutral-800 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                }`;
+
+                btn.innerHTML = `
+                    <span>${cat.icon}</span>
+                    <span>${cat.name}</span>
+                    <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded-md ${
+                        isActive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-neutral-800 text-neutral-400'
+                    }">${count}</span>
+                `;
+
+                btn.addEventListener('click', () => {
+                    if (selectedCategoryId === cat.id) {
+                        // Clicar na mesma categoria fecha o painel lateral
+                        selectedCategoryId = null;
+                    } else {
+                        selectedCategoryId = cat.id;
+                    }
+                    renderCategoriesBar();
+                    renderCategorySidebar();
+                });
+
+                categoriesBar.appendChild(btn);
+            });
+        }
+
+        // Renderiza o menu dropdown do botão C (para adicionar frase direto na categoria)
+        function renderCategoryPicker() {
+            categoryPickerList.innerHTML = '';
+
+            // Exclui "Mais Usadas" pois ela é automática pelo sistema
+            const assignableCategories = CATEGORIES.filter(c => c.id !== 'mais_usadas');
+
+            assignableCategories.forEach(cat => {
+                const optionBtn = document.createElement('button');
+                optionBtn.type = 'button';
+                optionBtn.className = "w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs sm:text-sm text-gray-200 hover:bg-sky-500/15 hover:text-sky-300 rounded-lg transition-colors cursor-pointer";
+                optionBtn.innerHTML = `
+                    <span>${cat.icon}</span>
+                    <span class="flex-1 truncate">${cat.name}</span>
+                `;
+
+                optionBtn.addEventListener('click', async () => {
+                    categoryPickerDropdown.classList.add('hidden');
+                    await handleAddMessage(cat.id);
+                });
+
+                categoryPickerList.appendChild(optionBtn);
+            });
+        }
+
+        // Cria elemento de card de mensagem reutilizável (centro e lateral)
+        function createMessageCard(item, options = {}) {
+            const { showCategoryBadge = false, rankNumber = null } = options;
+            const card = document.createElement('div');
+            card.className = "group flex items-center justify-between gap-3 p-3.5 bg-neutral-900/90 hover:bg-neutral-800/90 border border-neutral-800 hover:border-neutral-600 rounded-xl cursor-pointer transition-all duration-150 select-none";
+
+            const leftWrapper = document.createElement('div');
+            leftWrapper.className = "flex flex-col gap-1 flex-1 min-w-0";
+
+            const textEl = document.createElement('p');
+            textEl.className = "text-gray-100 text-sm leading-relaxed break-words";
+            textEl.textContent = item.text;
+            leftWrapper.appendChild(textEl);
+
+            // Meta info discreta (categoria ou posição nas mais usadas)
+            if (showCategoryBadge || rankNumber !== null) {
+                const metaRow = document.createElement('div');
+                metaRow.className = "flex items-center gap-2 text-[11px] text-neutral-500";
+
+                if (rankNumber !== null) {
+                    const rankSpan = document.createElement('span');
+                    rankSpan.className = "text-amber-400 font-semibold";
+                    rankSpan.textContent = `#${rankNumber} • ${item.usageCount || 0}x usada`;
+                    metaRow.appendChild(rankSpan);
+                }
+
+                if (showCategoryBadge) {
+                    const catId = getMessageCategory(item);
+                    const catObj = CATEGORIES.find(c => c.id === catId);
+                    if (catObj) {
+                        const catSpan = document.createElement('span');
+                        catSpan.className = "text-neutral-400";
+                        catSpan.textContent = `${catObj.icon} ${catObj.name}`;
+                        metaRow.appendChild(catSpan);
+                    }
+                }
+
+                leftWrapper.appendChild(metaRow);
+            }
+
+            const badgeEl = document.createElement('span');
+            badgeEl.className = "copy-badge shrink-0 text-xs px-2.5 py-1 rounded-md bg-neutral-800 text-neutral-500 group-hover:text-neutral-200 transition-colors";
+            badgeEl.textContent = "Copiar";
+
+            card.appendChild(leftWrapper);
+            card.appendChild(badgeEl);
+
+            card.addEventListener('click', () => {
+                copyToClipboard(item, card);
+            });
+
+            return card;
+        }
+
+        // Renderiza o painel lateral direito da categoria selecionada
+        function renderCategorySidebar() {
+            if (!selectedCategoryId) {
+                categorySidebar.classList.add('hidden');
+                categorySidebar.classList.remove('flex');
+                mainColumn.classList.add('mx-auto');
+                return;
+            }
+
+            const cat = CATEGORIES.find(c => c.id === selectedCategoryId);
+            if (!cat) return;
+
+            categorySidebar.classList.remove('hidden');
+            categorySidebar.classList.add('flex');
+            mainColumn.classList.remove('mx-auto');
+
+            sidebarCategoryIcon.textContent = cat.icon;
+            sidebarCategoryTitle.textContent = cat.name;
+
+            let catMessages = [];
+            if (cat.id === 'mais_usadas') {
+                sidebarCategorySubtitle.textContent = 'Top 10 frases mais copiadas no sistema';
+                catMessages = allMessages
+                    .filter(m => (m.usageCount || 0) > 0)
+                    .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0) || (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
+                    .slice(0, 10);
+            } else {
+                catMessages = allMessages
+                    .filter(m => getMessageCategory(m) === cat.id)
+                    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                sidebarCategorySubtitle.textContent = `${catMessages.length} ${catMessages.length === 1 ? 'frase nesta categoria' : 'frases nesta categoria'}`;
+            }
+
+            sidebarMessagesList.innerHTML = '';
+
+            if (catMessages.length === 0) {
+                sidebarMessagesList.innerHTML = `
+                    <div class="text-center py-10 px-3 border border-dashed border-neutral-800 rounded-xl">
+                        <p class="text-neutral-400 text-xs">
+                            ${cat.id === 'mais_usadas' 
+                                ? 'Nenhuma frase foi copiada ainda. Clique em qualquer mensagem para começar o ranking!' 
+                                : 'Nenhuma frase nesta categoria ainda.'}
+                        </p>
+                        ${cat.id !== 'mais_usadas' ? `
+                            <p class="text-neutral-500 text-[11px] mt-2">
+                                Digite uma frase na barra principal e clique no botão <strong class="text-sky-400">C</strong> para salvar aqui.
+                            </p>
+                        ` : ''}
+                    </div>
+                `;
+                return;
+            }
+
+            catMessages.forEach((item, index) => {
+                const card = createMessageCard(item, {
+                    showCategoryBadge: cat.id === 'mais_usadas',
+                    rankNumber: cat.id === 'mais_usadas' ? index + 1 : null
+                });
+                sidebarMessagesList.appendChild(card);
+            });
+        }
+
+        // Renderiza a lista principal no centro
         function renderMessages() {
             const rawQuery = searchInput.value;
             const query = normalizeText(rawQuery);
 
-            // Mostra ou esconde botão de limpar input
             if (rawQuery.length > 0) {
                 clearInputBtn.classList.remove('hidden');
             } else {
                 clearInputBtn.classList.add('hidden');
             }
 
-            // Filtra as mensagens se houver texto na barra
             let filtered = allMessages;
-            let queryWords = [];
-
             if (query !== '') {
-                queryWords = query.split(/\s+/).filter(Boolean); // Separa palavras digitadas
-                
-                // Retorna TODAS as frases que contenham as palavras pesquisadas em qualquer posição
+                const queryWords = query.split(/\s+/);
                 filtered = allMessages.filter(item => {
                     const normItem = normalizeText(item.text);
                     return queryWords.every(word => normItem.includes(word));
                 });
 
-                // Ordena por relevância (mais ocorrências / aparece mais cedo na frase sobe primeiro)
                 filtered.sort((a, b) => {
                     const normA = normalizeText(a.text);
                     const normB = normalizeText(b.text);
-                    const posA = normA.indexOf(queryWords[0]);
-                    const posB = normB.indexOf(queryWords[0]);
-                    if (posA !== posB) return posA - posB;
+                    const aStarts = normA.startsWith(query);
+                    const bStarts = normB.startsWith(query);
+                    if (aStarts && !bStarts) return -1;
+                    if (!aStarts && bStarts) return 1;
                     return (b.createdAt || 0) - (a.createdAt || 0);
                 });
             } else {
-                // Sem pesquisa: ordena pelas mais recentes primeiro
                 filtered = [...allMessages].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
             }
 
-            // Atualiza contador
-            counterText.textContent = `${filtered.length} ${filtered.length === 1 ? 'mensagem encontrada' : 'mensagens encontradas'}`;
-
-            // Limpa container
+            counterText.textContent = `${filtered.length} ${filtered.length === 1 ? 'mensagem' : 'mensagens'}`;
             messagesContainer.innerHTML = '';
 
             if (filtered.length === 0) {
                 if (allMessages.length === 0) {
                     messagesContainer.innerHTML = `
                         <div class="text-center py-12 px-4 border border-dashed border-neutral-800 rounded-2xl">
-                            <p class="text-neutral-400 text-sm">Carregando ou aguardando mensagens...</p>
-                            <p class="text-neutral-600 text-xs mt-1">Digite uma frase acima e aperte o botão <strong class="text-emerald-500">E</strong> para salvar.</p>
+                            <p class="text-neutral-400 text-sm">Nenhuma mensagem cadastrada ainda.</p>
+                            <p class="text-neutral-600 text-xs mt-1">Digite uma frase acima e aperte <strong class="text-emerald-500">E</strong> ou <strong class="text-sky-400">C</strong> para salvar.</p>
                         </div>
                     `;
                 } else {
                     messagesContainer.innerHTML = `
                         <div class="text-center py-10 px-4 border border-dashed border-neutral-800 rounded-2xl">
                             <p class="text-neutral-400 text-sm">Nenhuma mensagem encontrada com "<span class="text-white">${rawQuery}</span>".</p>
-                            <p class="text-neutral-500 text-xs mt-2">Quer salvar essa frase? Aperte o botão <strong class="text-emerald-500">E</strong> ao lado da barra.</p>
+                            <p class="text-neutral-500 text-xs mt-2">Quer salvar essa frase? Aperte <strong class="text-emerald-500">E</strong> ou escolha uma categoria no botão <strong class="text-sky-400">C</strong>.</p>
                         </div>
                     `;
                 }
                 return;
             }
 
-            // Cria os cards para TODAS as mensagens correspondentes (2, 3, 10, etc.)
             filtered.forEach(item => {
-                const card = document.createElement('div');
-                card.className = "group flex items-center justify-between gap-4 p-4 bg-neutral-900/90 hover:bg-neutral-800/90 border border-neutral-800 hover:border-emerald-500/50 rounded-xl cursor-pointer transition-all duration-150 select-none";
-                
-                // Texto da mensagem com destaque na palavra pesquisada
-                const textEl = document.createElement('p');
-                textEl.className = "text-gray-100 text-sm sm:text-base leading-relaxed break-words flex-1";
-                textEl.appendChild(highlightMatches(item.text, queryWords));
-
-                // Indicador visual de clique/cópia
-                const badgeEl = document.createElement('span');
-                badgeEl.className = "copy-badge shrink-0 text-xs px-2.5 py-1 rounded-md bg-neutral-800 text-neutral-500 group-hover:text-neutral-200 transition-colors";
-                badgeEl.textContent = "Copiar";
-
-                card.appendChild(textEl);
-                card.appendChild(badgeEl);
-
-                // Evento de clique: copia imediatamente
-                card.addEventListener('click', () => {
-                    copyToClipboard(item.text, card);
-                });
-
+                const card = createMessageCard(item, { showCategoryBadge: true });
                 messagesContainer.appendChild(card);
             });
         }
 
-        // Insere automaticamente as mensagens padrão no Firebase caso ainda não estejam lá
-        async function seedDefaultMessagesIfNeeded(existingMessages) {
-            if (isSeedingDefaults) return;
-            isSeedingDefaults = true;
-
-            try {
-                const existingNormalized = new Set(existingMessages.map(m => normalizeText(m.text)));
-                const missingMessages = DEFAULT_MESSAGES.filter(msg => !existingNormalized.has(normalizeText(msg)));
-
-                if (missingMessages.length > 0) {
-                    statusText.textContent = `Salvando ${missingMessages.length} padrões...`;
-                    let baseTime = Date.now();
-                    for (let i = 0; i < missingMessages.length; i++) {
-                        await addDoc(messagesColRef, {
-                            text: missingMessages[i].trim(),
-                            createdAt: baseTime + i
-                        });
-                    }
-                    showToast(`${missingMessages.length} mensagens padrão adicionadas!`, 'success');
-                }
-            } catch (err) {
-                console.error("Erro ao popular mensagens padrão:", err);
-            }
-        }
-
-        // Ação do Botão E (Adicionar frase)
-        async function handleAddMessage() {
+        // Adicionar frase (via botão E automático ou botão C com categoria específica)
+        async function handleAddMessage(explicitCategoryId = null) {
             const text = searchInput.value.trim();
             
             if (!text) {
-                showToast('Digite uma frase antes de apertar E.', 'warning');
+                showToast('Digite uma frase antes de salvar.', 'warning');
                 searchInput.focus();
                 return;
             }
 
-            // Verifica se já existe exatamente igual
             const alreadyExists = allMessages.some(m => normalizeText(m.text) === normalizeText(text));
             if (alreadyExists) {
                 showToast('Essa mensagem já está salva na lista!', 'warning');
                 return;
             }
 
+            const assignedCategory = explicitCategoryId || detectCategoryFromText(text);
+            const catObj = CATEGORIES.find(c => c.id === assignedCategory);
+
             try {
                 btnAdd.disabled = true;
+                btnCategoryAdd.disabled = true;
+
                 await addDoc(messagesColRef, {
                     text: text,
+                    category: assignedCategory,
+                    usageCount: 0,
                     createdAt: Date.now()
                 });
                 
                 searchInput.value = '';
                 renderMessages();
-                showToast('Frase adicionada ao banco!', 'success');
+
+                // Se salvou via botão C, abre a categoria correspondente na lateral para visualização imediata
+                if (explicitCategoryId) {
+                    selectedCategoryId = explicitCategoryId;
+                    renderCategoriesBar();
+                    renderCategorySidebar();
+                    showToast(`Salva em "${catObj ? catObj.name : 'Categoria'}"!`, 'info');
+                } else {
+                    showToast(`Adicionada em "${catObj ? catObj.name : 'Geral'}"!`, 'success');
+                }
+
                 searchInput.focus();
             } catch (error) {
                 console.error("Erro ao adicionar:", error);
                 showToast('Erro ao salvar no Firebase. Verifique as regras.', 'warning');
             } finally {
                 btnAdd.disabled = false;
+                btnCategoryAdd.disabled = false;
             }
         }
 
-        // Ação do Botão T (Excluir frase)
+        // Excluir frase (Botão T)
         async function handleDeleteMessage() {
             const rawText = searchInput.value.trim();
             const normSearch = normalizeText(rawText);
@@ -505,10 +768,8 @@
                 return;
             }
 
-            // 1. Procura correspondência exata (ignorando maiúsculas/acentos)
             let target = allMessages.find(m => normalizeText(m.text) === normSearch);
 
-            // 2. Se não achar exata, mas houver apenas 1 resultado filtrado na tela, exclui ele
             if (!target) {
                 const queryWords = normSearch.split(/\s+/);
                 const matches = allMessages.filter(item => {
@@ -545,7 +806,7 @@
             }
         }
 
-        // Listeners de Eventos da Interface
+        // Listeners de Eventos
         searchInput.addEventListener('input', renderMessages);
         
         clearInputBtn.addEventListener('click', () => {
@@ -554,11 +815,73 @@
             searchInput.focus();
         });
 
-        btnAdd.addEventListener('click', handleAddMessage);
+        btnAdd.addEventListener('click', () => handleAddMessage(null));
         btnDelete.addEventListener('click', handleDeleteMessage);
 
-        // Inicialização de Autenticação e Escuta em Tempo Real do Firestore
+        // Abre/fecha dropdown do botão C
+        btnCategoryAdd.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!searchInput.value.trim()) {
+                showToast('Digite a frase primeiro e depois clique em C.', 'warning');
+                searchInput.focus();
+                return;
+            }
+            categoryPickerDropdown.classList.toggle('hidden');
+        });
+
+        // Fecha dropdown do botão C ao clicar fora
+        document.addEventListener('click', (e) => {
+            if (!categoryPickerDropdown.contains(e.target) && !btnCategoryAdd.contains(e.target)) {
+                categoryPickerDropdown.classList.add('hidden');
+            }
+        });
+
+        // Fecha painel lateral direito
+        closeSidebarBtn.addEventListener('click', () => {
+            selectedCategoryId = null;
+            renderCategoriesBar();
+            renderCategorySidebar();
+        });
+
+        // Popula as frases iniciais caso ainda não existam no Firestore (evita duplicatas)
+        async function seedInitialMessagesIfNeeded(existingMessages) {
+            if (hasCheckedSeed) return;
+            hasCheckedSeed = true;
+
+            const existingNormalizedSet = new Set(
+                existingMessages.map(m => normalizeText(m.text))
+            );
+
+            const missingItems = INITIAL_SEED_MESSAGES.filter(
+                seed => !existingNormalizedSet.has(normalizeText(seed.text))
+            );
+
+            if (missingItems.length === 0) return;
+
+            try {
+                // Salva em paralelo com timestamps sequenciais para manter a ordem organizada
+                const baseTime = Date.now() - missingItems.length * 100;
+                await Promise.all(
+                    missingItems.map((item, idx) =>
+                        addDoc(messagesColRef, {
+                            text: item.text,
+                            category: item.category,
+                            usageCount: 0,
+                            createdAt: baseTime + idx * 100
+                        })
+                    )
+                );
+                showToast(`${missingItems.length} mensagens padrão carregadas!`, 'success');
+            } catch (err) {
+                console.warn("Não foi possível carregar frases iniciais:", err);
+            }
+        }
+
+        // Inicialização Firebase
         async function initFirebase() {
+            renderCategoriesBar();
+            renderCategoryPicker();
+
             try {
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
@@ -566,24 +889,25 @@
                     await signInAnonymously(auth);
                 }
             } catch (err) {
-                console.warn("Aviso na autenticação anônima (tentando acesso direto):", err);
+                console.warn("Aviso na autenticação anônima:", err);
             }
 
-            // Escuta alterações no banco em tempo real
-            onSnapshot(messagesColRef, async (snapshot) => {
+            onSnapshot(messagesColRef, (snapshot) => {
                 allMessages = snapshot.docs.map(doc => ({
                     id: doc.id,
                     ...doc.data()
                 }));
-
-                // Garante que todas as 26 mensagens padrão sejam salvas no banco
-                await seedDefaultMessagesIfNeeded(allMessages);
                 
                 statusDot.classList.remove('bg-yellow-500', 'bg-red-500');
                 statusDot.classList.add('bg-emerald-500');
                 statusText.textContent = 'Sincronizado';
+
+                // Garante que todas as frases padrão enviadas estejam cadastradas
+                seedInitialMessagesIfNeeded(allMessages);
                 
+                renderCategoriesBar();
                 renderMessages();
+                renderCategorySidebar();
             }, (error) => {
                 console.error("Erro no Firestore:", error);
                 statusDot.classList.remove('bg-yellow-500', 'bg-emerald-500');
@@ -599,7 +923,6 @@
             });
         }
 
-        // Inicia o sistema
         initFirebase();
     </script>
 </body>
